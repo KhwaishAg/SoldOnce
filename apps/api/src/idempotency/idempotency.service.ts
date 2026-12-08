@@ -5,7 +5,14 @@ import { ApiError } from '../common/api-error';
 import { loadConfig } from '../common/config';
 import { DatabaseService } from '../common/database.service';
 import { requestHash } from './canonical';
-import { claimKey, completeRecord, findRecord, RecordKey } from './idempotency.repository';
+import { Deferred } from './deferred';
+import {
+  claimKey,
+  completeRecord,
+  findRecord,
+  RecordKey,
+  setResource,
+} from './idempotency.repository';
 
 const LOCK_NOT_AVAILABLE = '55P03';
 const POLL_START_MS = 50;
@@ -102,7 +109,7 @@ export class IdempotencyService {
     deadline: number,
   ): Promise<IdempotentResult> {
     for (let tries = 0; tries < 3; tries++) {
-      let outcome: IdempotentResult | 'exists';
+      let outcome: IdempotentResult | Deferred | 'exists';
       try {
         outcome = await this.db.transaction(async (client) => {
           await client.query(
@@ -118,6 +125,11 @@ export class IdempotencyService {
           let body: unknown;
           try {
             body = await work(client);
+            if (body instanceof Deferred) {
+              // A long request: commit the key as IN_PROGRESS, linked to what it created.
+              await setResource(client, rk, body.resourceId);
+              return body;
+            }
           } catch (err) {
             if (!(err instanceof ApiError)) throw err;
             await client.query('ROLLBACK TO SAVEPOINT effect');
@@ -133,6 +145,7 @@ export class IdempotencyService {
         if ((err as { code?: string }).code === LOCK_NOT_AVAILABLE) throw this.inProgress();
         throw err;
       }
+      if (outcome instanceof Deferred) return outcome.finish(); // runs after the key committed
       if (outcome !== 'exists') return outcome;
 
       const existing = await this.resolveExisting(rk, hash, deadline);
