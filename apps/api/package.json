@@ -9,7 +9,7 @@
     "lint": "eslint \"{src,test}/**/*.ts\"",
     "format": "prettier --write \"{src,test}/**/*.ts\"",
     "test": "jest --runInBand",
-    "test:repeat": "node scripts/repeat.js 20 test/concurrency test/integration/reservations"
+    "test:repeat": "node scripts/repeat.js 20 test/concurrency test/idempotency test/integration/reservations"
   },
   "dependencies": {
     "@nestjs/common": "^11.2.12",
