@@ -65,3 +65,31 @@ export async function completeRecord(
     [k.clientId, k.route, k.key, code, JSON.stringify(body), resourceId],
   );
 }
+
+/** Links an IN_PROGRESS key to the resource it created (the order), so a worker can find it. */
+export async function setResource(q: Queryable, k: RecordKey, resourceId: string): Promise<void> {
+  await q.query(
+    `UPDATE idempotency_records SET resource_id = $4, updated_at = now()
+     WHERE client_id = $1 AND route = $2 AND key = $3`,
+    [k.clientId, k.route, k.key, resourceId],
+  );
+}
+
+/**
+ * Stores the final response of a long request at its response point, found by the resource it
+ * created. Only an IN_PROGRESS record changes, so the first response point to commit wins.
+ */
+export async function completeByResource(
+  q: Queryable,
+  route: string,
+  resourceId: string,
+  code: number,
+  body: unknown,
+): Promise<void> {
+  await q.query(
+    `UPDATE idempotency_records
+     SET status = 'COMPLETED', response_code = $3, response_body = $4::jsonb, updated_at = now()
+     WHERE route = $1 AND resource_id = $2 AND status = 'IN_PROGRESS'`,
+    [route, resourceId, code, JSON.stringify(body)],
+  );
+}
