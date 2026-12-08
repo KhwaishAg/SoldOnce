@@ -3,6 +3,7 @@
   "private": true,
   "description": "Distributed inventory reservation, checkout and allocation engine",
   "scripts": {
-    "demo": "npm --prefix harness install --no-audit --no-fund && npm --prefix harness run demo"
+    "demo": "npm --prefix harness install --no-audit --no-fund && npm --prefix harness run demo",
+    "archive": "node scripts/make-archive.mjs"
   }
 }
