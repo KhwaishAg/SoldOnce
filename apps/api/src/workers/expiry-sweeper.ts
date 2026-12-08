@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
+import { metrics } from '../observability/metrics';
 import { loadConfig } from '../common/config';
 import { DatabaseService } from '../common/database.service';
 import { InventoryService } from '../inventory/inventory.service';
@@ -77,6 +78,7 @@ export class ExpirySweeper implements OnApplicationBootstrap, OnApplicationShutd
           referenceId: l.reservation_id,
         })),
       );
+      metrics.inc('soldonce_expired_holds_total', {}, ids.length);
       return ids.length;
     });
   }

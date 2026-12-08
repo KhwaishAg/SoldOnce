@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { metrics } from '../observability/metrics';
 import { Injectable } from '@nestjs/common';
 import { PoolClient } from 'pg';
 import { ApiError } from '../common/api-error';
@@ -79,6 +80,7 @@ export class ReservationService {
           id,
           holds.map((h) => ({ sku: h.sku, nodeId: h.nodeId, qty: h.qty })),
         );
+        metrics.inc('soldonce_reservations_total', { result: 'created' });
         return {
           reservationId: id,
           status: 'HELD',
@@ -90,6 +92,7 @@ export class ReservationService {
       // another request took stock between our read and our update: undo and look again
       await client.query('ROLLBACK TO SAVEPOINT plan');
     }
+    metrics.inc('soldonce_reservations_total', { result: 'out_of_stock' });
     throw ApiError.conflict('OUT_OF_STOCK', 'not enough stock for every line');
   }
 

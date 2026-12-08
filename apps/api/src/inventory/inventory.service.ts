@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { metrics } from '../observability/metrics';
 import { PoolClient } from 'pg';
 import { Hold } from '../reservation/planner';
 import { randomUUID } from 'node:crypto';
@@ -67,7 +68,10 @@ export class InventoryService {
       (a, b) => a.sku.localeCompare(b.sku) || a.nodeId.localeCompare(b.nodeId),
     );
     for (const h of ordered) {
-      if (!(await tryHold(client, h.sku, h.nodeId, h.qty))) return false;
+      if (!(await tryHold(client, h.sku, h.nodeId, h.qty))) {
+        metrics.inc('soldonce_stock_update_conflicts_total', { sku: h.sku });
+        return false;
+      }
     }
     await appendLedger(
       client,

@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { metrics } from '../observability/metrics';
 import { PoolClient } from 'pg';
 import { allocate } from '../allocation/allocate';
 import { AllocationStore } from '../allocation/allocation.store';
@@ -128,6 +129,7 @@ export class SagaRunner {
   private async pay(saga: SagaRow, order: OrderRow, correlationId: string): Promise<Step> {
     const payment = await paymentOf(this.db.pool, order.id);
     const outcome = await this.payment.charge(payment.reference, payment.amountMinor);
+    metrics.inc('soldonce_payment_outcomes_total', { outcome });
     crashPoint('AFTER_PAYMENT_CALL');
     return this.recordCharge(saga, order, outcome, correlationId);
   }
@@ -204,6 +206,7 @@ export class SagaRunner {
   private async reconcile(saga: SagaRow, order: OrderRow): Promise<Step> {
     const payment = await paymentOf(this.db.pool, order.id);
     let seen: QueryOutcome = await this.payment.query(payment.reference);
+    metrics.inc('soldonce_reconciliation_results_total', { result: seen });
 
     if (seen === 'NOT_FOUND') {
       const age = await paymentAgeSeconds(this.db.pool, order.id);
@@ -261,6 +264,8 @@ export class SagaRunner {
       });
       if (plan && (await this.allocation.tryMoveHolds(order.reservationId, plan.lines, c))) {
         await this.allocation.save(c, order.id, plan);
+        metrics.observe('soldonce_allocation_duration_ms', plan.durationMs);
+        metrics.observe('soldonce_allocation_shipments', plan.shipments);
       } else {
         const why = plan ? 'moving the holds failed' : 'no plan found';
         this.logger.warn(`order ${order.id}: ${why}; keeping the reservation's holds`);

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { metrics } from '../observability/metrics';
 import { Injectable } from '@nestjs/common';
 import type { IncomingHttpHeaders } from 'node:http';
 import { PoolClient } from 'pg';
@@ -46,10 +47,15 @@ export class CheckoutService {
   ): Promise<IdempotentResult> {
     this.idempotency.identify(headers, CHECKOUT_ROUTE); // the key is checked before the body
     const input = parseCheckout(body);
-    return this.idempotency.run(
-      { headers, route: CHECKOUT_ROUTE, request: body, successStatus: 201, correlationId },
-      (client) => this.start(client, input, correlationId),
-    );
+    const started = performance.now();
+    try {
+      return await this.idempotency.run(
+        { headers, route: CHECKOUT_ROUTE, request: body, successStatus: 201, correlationId },
+        (client) => this.start(client, input, correlationId),
+      );
+    } finally {
+      metrics.observe('soldonce_checkout_duration_seconds', (performance.now() - started) / 1000);
+    }
   }
 
   private async start(

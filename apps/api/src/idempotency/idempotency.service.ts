@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { metrics } from '../observability/metrics';
 import type { IncomingHttpHeaders } from 'node:http';
 import { PoolClient } from 'pg';
 import { ApiError } from '../common/api-error';
@@ -177,6 +178,7 @@ export class IdempotencyService {
         );
       }
       if (rec.status === 'COMPLETED') {
+        metrics.inc('soldonce_idempotency_replays_total');
         return { status: rec.responseCode as number, body: rec.responseBody, replayed: true };
       }
       if (Date.now() + delay > deadline) throw this.inProgress();

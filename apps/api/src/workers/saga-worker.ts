@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
+import { metrics } from '../observability/metrics';
 import { SagaRunner } from '../checkout/saga.runner';
 import { appendStep, claimDue } from '../checkout/saga.repository';
 import { loadConfig } from '../common/config';
@@ -50,6 +51,7 @@ export class SagaWorker implements OnApplicationBootstrap, OnApplicationShutdown
           if (s.previousOwner && s.previousOwner !== me) {
             // A recovery: record who took over, for the saga timeline.
             this.logger.warn(`saga ${s.orderId}: recovered from ${s.previousOwner} in ${s.state}`);
+            metrics.inc('soldonce_saga_recoveries_total');
             await appendStep(this.db.pool, s.orderId, s.state, s.state, me);
           }
           try {
