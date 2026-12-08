@@ -7,6 +7,7 @@ import { loadConfig } from '../common/config';
 import { crashPoint } from '../common/crash-points';
 import { DatabaseService } from '../common/database.service';
 import { Deferred } from '../idempotency/deferred';
+import { completeByResource, findByResource } from '../idempotency/idempotency.repository';
 import { IdempotencyService, IdempotentResult } from '../idempotency/idempotency.service';
 import { ReservationService } from '../reservation/reservation.service';
 import { CheckoutInput, parseCheckout } from './checkout.dto';
@@ -83,13 +84,17 @@ export class CheckoutService {
       crashPoint('AFTER_SAGA_CREATED');
       const result = await this.runner.drive(orderId, { correlationId });
       if (result) return result;
-      // The saga stopped without a response point: answer 202 and let the order endpoint tell the rest.
+      // The saga stopped without a response point (it lost its lease, or waits for a retry). Store
+      // a 202 now so a replay gets the same answer. If a worker already stored its own response,
+      // that one won: answer with whatever is stored, never with something a replay would not see.
       const order = await loadOrder(this.db.pool, orderId);
-      return {
-        status: 202,
-        body: { orderId, status: order?.status ?? 'PAYMENT_PENDING' },
-        replayed: false,
-      };
+      const accepted = { orderId, status: order?.status ?? 'PAYMENT_PENDING' };
+      await completeByResource(this.db.pool, CHECKOUT_ROUTE, orderId, 202, accepted);
+      const stored = await findByResource(this.db.pool, CHECKOUT_ROUTE, orderId);
+      if (stored?.status === 'COMPLETED' && stored.responseCode !== null) {
+        return { status: stored.responseCode, body: stored.responseBody, replayed: false };
+      }
+      return { status: 202, body: accepted, replayed: false };
     });
   }
 }
