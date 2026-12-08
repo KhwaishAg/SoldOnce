@@ -85,3 +85,41 @@ export interface AllocationExplanation {
   nodesExplored: number;
   durationMs: number;
 }
+
+export interface Summary {
+  generatedAt: string;
+  servedBy: string;
+  stock: {
+    initial: number;
+    sold: number;
+    held: number;
+    safety: number;
+    sellable: number;
+    skus: number;
+    nodes: number;
+  };
+  orders: Record<string, number>;
+  unknownPayments: { open: number; needsReview: number };
+  reservations: Record<string, number>;
+  replicas: Array<{
+    replica: string;
+    startedAt: string;
+    lastSeen: string;
+    ageSeconds: number;
+    alive: boolean;
+  }>;
+}
+
+export interface Reports {
+  files: string[];
+  invariants: {
+    writtenAt: string;
+    content: {
+      ok: boolean;
+      settled: boolean;
+      checkedAt: string;
+      invariants: Array<{ id: string; name: string; ok: boolean; violations: number }>;
+    };
+  } | null;
+  demo: { writtenAt: string; content: { ok: boolean; ranAt: string } } | null;
+}
