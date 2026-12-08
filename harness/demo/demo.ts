@@ -24,6 +24,7 @@ const CHECKOUTS = Number(env('DEMO_CHECKOUTS', '5000'));
 const KILL_AFTER_S = Number(env('DEMO_KILL_AFTER_S', '32'));
 const SETTLE_MAX_S = Number(env('DEMO_SETTLE_MAX_S', '360'));
 const BENCH_CASES = Number(env('DEMO_BENCH_CASES', '200'));
+const TRAP_CASES = Number(env('DEMO_TRAP_CASES', '100'));
 const BASE = 'http://localhost:8080';
 const PROVIDER = 'http://localhost:4000';
 const REPLICAS = { api1: 'http://localhost:3001', api2: 'http://localhost:3002' } as const;
@@ -151,10 +152,23 @@ async function main() {
   log(`allocation benchmark: ${BENCH_CASES} orders through the real API`);
   await provider('PUT', '/admin/mode', { mode: 'success' });
   const bench = await runAllocationBench({ baseUrl: BASE, databaseUrl: dbUrl, cases: BENCH_CASES });
-  writeFileSync(path.join(REPORTS, 'allocation-bench.json'), JSON.stringify(bench, null, 2));
-  writeFileSync(path.join(REPORTS, 'allocation-bench.txt'), `${summariseBench(bench)}\n`);
-  console.log(summariseBench(bench));
-  if (!bench.ok) failures.push('allocation benchmark');
+  log(`allocation benchmark: ${TRAP_CASES} trap orders where greedy set cover goes wrong`);
+  const trap = await runAllocationBench({
+    baseUrl: BASE,
+    databaseUrl: dbUrl,
+    cases: TRAP_CASES,
+    kind: 'trap',
+    seed: 7000,
+  });
+  writeFileSync(
+    path.join(REPORTS, 'allocation-bench.json'),
+    JSON.stringify({ random: bench, trap }, null, 2),
+  );
+  const benchText = `${summariseBench(bench)}\n\n${summariseBench(trap)}\n`;
+  writeFileSync(path.join(REPORTS, 'allocation-bench.txt'), benchText);
+  console.log(benchText);
+  if (!bench.ok) failures.push('allocation benchmark (random cases)');
+  if (!trap.ok) failures.push('allocation benchmark (trap cases)');
 
   log('loading the flash-sale data: 205 nodes, 50 SKUs, 1,200 sellable units');
   const db = new Client({ connectionString: dbUrl });
@@ -210,6 +224,20 @@ async function main() {
     failures.push(`reserved stock was not 0 within ${SETTLE_MAX_S} s of the load stopping`);
   else log(`reserved stock is 0, ${zeroAfterS} s after the load stopped`);
 
+  // Why not every sellable unit sold: stock that came back after demand had stopped.
+  const returned = await db.query(
+    `SELECT CASE WHEN r.status = 'EXPIRED' THEN 'expired carts'
+                 WHEN o.status = 'PAYMENT_DECLINED' THEN 'declined payments'
+                 WHEN o.status = 'FAILED' THEN 'undone checkouts'
+                 ELSE 'released holds' END AS cause,
+            sum(l.qty)::int AS units
+     FROM stock_ledger l
+     JOIN reservations r ON l.reference_id = r.id::text
+     LEFT JOIN orders o ON o.reservation_id = r.id
+     WHERE l.type = 'RELEASE' AND l.created_at > to_timestamp($1::float8 / 1000)
+     GROUP BY 1 ORDER BY 2 DESC`,
+    [loadStopped],
+  );
   const lag = await db.query(
     `SELECT max(EXTRACT(EPOCH FROM l.created_at - r.expires_at))::float8 AS max_lag, count(*)::int AS expired
      FROM reservations r JOIN stock_ledger l ON l.reference_id = r.id::text AND l.type = 'RELEASE'
@@ -270,7 +298,11 @@ async function main() {
         confirmed201: count('checkout_201_confirmed'),
         accepted202: count('checkout_202_accepted'),
         declined402: count('checkout_402_declined'),
-        conflict409: count('checkout_409_conflict'),
+        outOfStock409: count('checkout_409_out_of_stock'),
+        stillInProgress409: count('checkout_409_in_progress'),
+        checkoutFailed409: count('checkout_409_checkout_failed'),
+        otherConflict409: count('checkout_409_other'),
+        keyReused422: count('checkout_422_key_reused'),
         other: count('checkout_other_status'),
       },
       clientRetries: count('client_retries'),
@@ -302,11 +334,27 @@ async function main() {
       results: inv.invariants.map((r) => `${r.ok ? 'PASS' : 'FAIL'} ${r.id}`),
       totals: inv.totals,
     },
+    unsold: {
+      sellableAtStart: inv.totals.sellable_at_start,
+      sold: inv.totals.units_sold,
+      unsold: inv.totals.sellable_at_start - inv.totals.units_sold,
+      returnedAfterLoadStopped: Object.fromEntries(returned.rows.map((r) => [r.cause, r.units])),
+    },
     allocation: {
-      cases: bench.cases,
-      splitRate: bench.splitRate,
-      optimal: bench.ours.optimal,
-      matchedExhaustive: bench.ours.matchedExhaustiveWhenOptimal,
+      random: {
+        cases: bench.cases,
+        splitRate: bench.splitRate,
+        optimal: bench.ours.optimal,
+        matchedExhaustive: bench.ours.matchedExhaustiveWhenOptimal,
+        fewerThan: bench.oursFewerShipmentsThan,
+      },
+      trap: {
+        cases: trap.cases,
+        avgShipments: trap.avgShipments,
+        fewerThan: trap.oursFewerShipmentsThan,
+        moreThan: trap.oursMoreShipmentsThan,
+        matchedExhaustive: trap.ours.matchedExhaustiveWhenOptimal,
+      },
     },
   };
   writeFileSync(path.join(REPORTS, 'demo-summary.json'), JSON.stringify(summary, null, 2));
@@ -331,7 +379,7 @@ Every number below comes from this run; nothing is estimated.
 |---|---|
 | Checkouts sent | ${l.checkoutsSent} (${l.distinctKeys} distinct keys; the rest are same-key retries) |
 | Duration | ${l.durationS} s |
-| Outcomes | ${l.outcomes.confirmed201} confirmed (201), ${l.outcomes.accepted202} accepted with payment unknown (202), ${l.outcomes.declined402} declined (402), ${l.outcomes.conflict409} conflicts such as out of stock (409), ${l.outcomes.other} other |
+| Outcomes | ${l.outcomes.confirmed201} confirmed (201), ${l.outcomes.accepted202} accepted with payment unknown (202), ${l.outcomes.declined402} declined (402), ${l.outcomes.outOfStock409} out of stock (409), ${l.outcomes.stillInProgress409} still in progress after retries (409), ${l.outcomes.checkoutFailed409} undone after a payment problem (409), ${l.outcomes.otherConflict409} other 409, ${l.outcomes.keyReused422} key reused (422), ${l.outcomes.other} other |
 | Client retries with the same key | ${l.clientRetries} (gave up: ${l.clientGaveUp}) |
 | Checkout latency | p50 ${l.checkoutLatencyMs.p50} ms, p95 ${l.checkoutLatencyMs.p95} ms, p99 ${l.checkoutLatencyMs.p99} ms, max ${l.checkoutLatencyMs.max} ms |
 | Reservation latency (200/s) | p50 ${l.reservationLatencyMs.p50} ms, p95 ${l.reservationLatencyMs.p95} ms, p99 ${l.reservationLatencyMs.p99} ms |
@@ -354,10 +402,24 @@ Totals: ${Object.entries(s.invariants.totals)
     .map(([k, v]) => `${k} ${v}`)
     .join(', ')}.
 
-## Allocation (${s.allocation.cases} orders through the real API)
+## Why not every unit sold
 
-Split-shipment rate: per-line greedy ${pct(s.allocation.splitRate.perLineGreedy)}, set-cover greedy ${pct(s.allocation.splitRate.setCoverGreedy)}, **ours ${pct(s.allocation.splitRate.ours)}**, exhaustive ${pct(s.allocation.splitRate.exhaustive)}.
-Proved optimal in ${s.allocation.optimal} orders; matched exhaustive search in ${s.allocation.matchedExhaustive} of them.
+${s.unsold.sold} of ${s.unsold.sellableAtStart} sellable units sold; ${s.unsold.unsold} did not.
+After the load stopped, ${Object.values(s.unsold.returnedAfterLoadStopped).reduce((a: number, b: unknown) => a + Number(b), 0)} units came back to stock with nobody left to buy them: ${
+    Object.entries(s.unsold.returnedAfterLoadStopped)
+      .map(([k, v]) => `${v} from ${k}`)
+      .join(', ') || 'none'
+  }.
+
+## Allocation, ${s.allocation.random.cases} small random orders through the real API
+
+Split-shipment rate: per-line greedy ${pct(s.allocation.random.splitRate.perLineGreedy)}, set-cover greedy ${pct(s.allocation.random.splitRate.setCoverGreedy)}, **ours ${pct(s.allocation.random.splitRate.ours)}**, exhaustive ${pct(s.allocation.random.splitRate.exhaustive)}.
+Proved optimal in ${s.allocation.random.optimal} orders; matched exhaustive search in ${s.allocation.random.matchedExhaustive} of them.
+
+## Allocation, ${s.allocation.trap.cases} trap orders where greedy set cover goes wrong
+
+Average shipments: per-line greedy ${s.allocation.trap.avgShipments.perLineGreedy}, set-cover greedy ${s.allocation.trap.avgShipments.setCoverGreedy}, **ours ${s.allocation.trap.avgShipments.ours}**, exhaustive ${s.allocation.trap.avgShipments.exhaustive}.
+Ours used fewer shipments than set-cover greedy in ${s.allocation.trap.fewerThan.setCoverGreedy} orders and than per-line greedy in ${s.allocation.trap.fewerThan.perLineGreedy}; more than either in ${s.allocation.trap.moreThan.setCoverGreedy + s.allocation.trap.moreThan.perLineGreedy}. Matched exhaustive search in ${s.allocation.trap.matchedExhaustive}.
 `;
 }
 
