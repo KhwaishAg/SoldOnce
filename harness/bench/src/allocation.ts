@@ -127,7 +127,11 @@ function setCoverGreedy(c: Case): string[] {
     let bestCover = 0;
     for (const [n, stock] of a) {
       if (chosen.includes(n)) continue;
-      const cover = [...need].reduce((s, [sku, q]) => s + Math.min(q, stock.get(sku) ?? 0), 0);
+      // Only what is still needed counts; a line already covered must not count as negative.
+      const cover = [...need].reduce(
+        (s, [sku, q]) => s + Math.min(Math.max(q, 0), stock.get(sku) ?? 0),
+        0,
+      );
       if (
         cover > bestCover ||
         (cover === bestCover && cover > 0 && best && d.get(n)! < d.get(best)!)
@@ -136,7 +140,7 @@ function setCoverGreedy(c: Case): string[] {
         bestCover = cover;
       }
     }
-    if (!best) break;
+    if (!best) throw new Error('set-cover greedy could not cover a feasible order');
     chosen.push(best);
     for (const [sku, q] of need) need.set(sku, q - (a.get(best)!.get(sku) ?? 0));
   }
