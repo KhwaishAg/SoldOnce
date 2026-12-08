@@ -3,6 +3,7 @@ import { SagaRunner } from '../checkout/saga.runner';
 import { appendStep, claimDue } from '../checkout/saga.repository';
 import { loadConfig } from '../common/config';
 import { DatabaseService } from '../common/database.service';
+import { runWithContext } from '../common/request-context';
 
 const BATCH_SIZE = 10;
 
@@ -52,7 +53,9 @@ export class SagaWorker implements OnApplicationBootstrap, OnApplicationShutdown
             await appendStep(this.db.pool, s.orderId, s.state, s.state, me);
           }
           try {
-            await this.runner.drive(s.orderId, { recovered: true });
+            await runWithContext({ correlationId: `saga:${s.orderId}`, orderId: s.orderId }, () =>
+              this.runner.drive(s.orderId, { recovered: true }),
+            );
           } catch (err) {
             this.logger.error(`saga ${s.orderId}: ${(err as Error).message}`);
           }

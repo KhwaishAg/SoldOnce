@@ -5,6 +5,7 @@ import { PoolClient } from 'pg';
 import { ApiError } from '../common/api-error';
 import { loadConfig } from '../common/config';
 import { crashPoint } from '../common/crash-points';
+import { setOrderId } from '../common/request-context';
 import { DatabaseService } from '../common/database.service';
 import { Deferred } from '../idempotency/deferred';
 import { completeByResource, findByResource } from '../idempotency/idempotency.repository';
@@ -75,6 +76,7 @@ export class CheckoutService {
     }
 
     const orderId = randomUUID();
+    setOrderId(orderId); // later log lines of this request name the order
     const total = await insertOrder(client, orderId, reservationId);
     await insertPayment(client, `pay_${orderId}`, orderId, total);
     await insertSaga(client, orderId, this.config.replicaId, this.config.sagaLeaseSeconds);
