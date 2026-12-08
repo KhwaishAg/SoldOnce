@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Client } from 'pg';
 import { runAllocationBench, summariseBench } from '../bench/src/allocation';
@@ -30,14 +30,21 @@ const REPLICAS = { api1: 'http://localhost:3001', api2: 'http://localhost:3002' 
 const REPORTS = path.join(__dirname, '..', 'reports');
 const SEED = 20261208;
 
+/** The same defaults as docker-compose.yml, overridden by .env when there is one. */
 function databaseUrl(): string {
-  const vars = Object.fromEntries(
-    readFileSync(path.join(ROOT, '.env'), 'utf8')
-      .split(/\r?\n/)
-      .filter((l) => l.includes('=') && !l.startsWith('#'))
-      .map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]),
-  );
-  return `postgres://${vars.POSTGRES_USER}:${vars.POSTGRES_PASSWORD}@localhost:${vars.POSTGRES_HOST_PORT ?? 5433}/${vars.POSTGRES_DB}`;
+  const file = path.join(ROOT, '.env');
+  const vars: Record<string, string> = existsSync(file)
+    ? Object.fromEntries(
+        readFileSync(file, 'utf8')
+          .split(/\r?\n/)
+          .filter((l) => l.includes('=') && !l.startsWith('#'))
+          .map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]),
+      )
+    : {};
+  const user = vars.POSTGRES_USER ?? 'soldonce';
+  const password = vars.POSTGRES_PASSWORD ?? 'soldonce-local';
+  const db = vars.POSTGRES_DB ?? 'soldonce';
+  return `postgres://${user}:${password}@localhost:${vars.POSTGRES_HOST_PORT ?? 5433}/${db}`;
 }
 
 const t0 = Date.now();
