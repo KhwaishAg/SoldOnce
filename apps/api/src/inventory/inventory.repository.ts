@@ -29,6 +29,28 @@ export async function findCandidates(q: Queryable, skus: string[]): Promise<Stoc
 }
 
 /**
+ * Like findCandidates, but locks the rows, in (sku, node_id) order like every other stock write.
+ * Used for the last attempt of a reservation, so the plan it makes cannot lose a race.
+ */
+export async function lockCandidates(q: Queryable, skus: string[]): Promise<StockCandidate[]> {
+  const { rows } = await q.query(
+    `SELECT i.sku, i.node_id, i.on_hand - i.reserved - i.safety_stock AS sellable, n.lat, n.lng
+     FROM inventory i JOIN nodes n ON n.id = i.node_id
+     WHERE i.sku = ANY($1::text[]) AND i.on_hand - i.reserved - i.safety_stock > 0
+     ORDER BY i.sku, i.node_id
+     FOR UPDATE OF i`,
+    [skus],
+  );
+  return rows.map((r) => ({
+    sku: r.sku,
+    nodeId: r.node_id,
+    sellable: r.sellable,
+    lat: r.lat,
+    lng: r.lng,
+  }));
+}
+
+/**
  * FR-1: the only way stock is taken. One conditional UPDATE, so PostgreSQL locks just this
  * (sku, node) row and a second request sees zero rows changed. Returns false if stock was not taken.
  */
