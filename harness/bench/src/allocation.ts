@@ -19,7 +19,11 @@ interface Case {
 }
 
 export interface BenchReport {
+  kind: 'random' | 'trap';
   cases: number;
+  /** In how many orders ours used strictly fewer (or more) shipments than each baseline. */
+  oursFewerShipmentsThan: { perLineGreedy: number; setCoverGreedy: number };
+  oursMoreShipmentsThan: { perLineGreedy: number; setCoverGreedy: number };
   ok: boolean;
   splitRate: { perLineGreedy: number; setCoverGreedy: number; ours: number; exhaustive: number };
   avgShipments: { perLineGreedy: number; setCoverGreedy: number; ours: number; exhaustive: number };
@@ -78,6 +82,81 @@ function makeCase(seed: number): Case {
     priceMinor: 1000,
   }));
   return { products, nodes, inventory, demand };
+}
+
+/** A node `km` away from the customer at (0, 0), in a seeded direction. */
+function nodeAt(id: string, km: number, rng: Rng, type: NodeRow['type'] = 'STORE'): NodeRow {
+  const angle = rng.float(0, Math.PI * 2);
+  const deg = km / 111.195;
+  return {
+    id,
+    type,
+    lat: Number((deg * Math.sin(angle)).toFixed(5)),
+    lng: Number((deg * Math.cos(angle)).toFixed(5)),
+  };
+}
+
+/**
+ * Hard cases for greedy set cover. A nearby "trap" node stocks most of the lines; greedy takes it
+ * first because it covers the most units, and then needs two more nodes. The real optimum is two
+ * other nodes that split the lines between them. Case 0 is the brief's worked example
+ * (W1 + S7 versus W2), which beats nearest-node-per-line but not set cover.
+ */
+function makeTrapCase(seed: number, index: number): Case {
+  const rng = new Rng(seed);
+  const product = (sku: string): ProductRow => ({ sku, name: sku, priceMinor: 1000 });
+  if (index === 0) {
+    const nodes = [
+      nodeAt('W1', 10, rng, 'WAREHOUSE'),
+      nodeAt('S7', 5, rng),
+      nodeAt('W2', 40, rng, 'WAREHOUSE'),
+    ];
+    const inv = (sku: string, nodeId: string): InventoryRow => ({
+      sku,
+      nodeId,
+      initialQty: 5,
+      safetyStock: 0,
+    });
+    return {
+      products: ['A', 'B', 'C'].map(product),
+      nodes,
+      inventory: [
+        inv('A', 'W1'),
+        inv('B', 'W1'),
+        inv('C', 'S7'),
+        inv('A', 'W2'),
+        inv('B', 'W2'),
+        inv('C', 'W2'),
+      ],
+      demand: ['A', 'B', 'C'].map((sku) => ({ sku, qty: 1 })),
+    };
+  }
+  const skus = rng.sample(['P1', 'P2', 'P3', 'P4', 'P5', 'P6'], 6);
+  const [a, b, c, d, e, f] = skus;
+  const qty = rng.int(1, 2);
+  const nodes = [
+    nodeAt('T', rng.float(3, 15), rng), // covers a, b, c, d: the most units, so greedy takes it
+    nodeAt('U', rng.float(20, 60), rng), // a, b, e
+    nodeAt('V', rng.float(20, 60), rng), // c, d, f
+  ];
+  const inventory: InventoryRow[] = [];
+  const stock = (nodeId: string, list: string[]) =>
+    list.forEach((sku) => inventory.push({ sku, nodeId, initialQty: qty, safetyStock: 0 }));
+  stock('T', [a, b, c, d]);
+  stock('U', [a, b, e]);
+  stock('V', [c, d, f]);
+  const distractors = rng.int(1, 3); // single-SKU stores that never help a two-node plan
+  for (let i = 0; i < distractors; i++) {
+    const id = `D${i + 1}`;
+    nodes.push(nodeAt(id, rng.float(5, 80), rng));
+    stock(id, [rng.pick([e, f])]);
+  }
+  return {
+    products: skus.map(product),
+    nodes,
+    inventory,
+    demand: skus.map((sku) => ({ sku, qty })),
+  };
 }
 
 function availability(c: Case): Avail {
@@ -177,6 +256,8 @@ export async function runAllocationBench(opts: {
   databaseUrl: string;
   cases: number;
   seed?: number;
+  /** random: small random cases; trap: cases built so that greedy set cover goes wrong. */
+  kind?: 'random' | 'trap';
 }): Promise<BenchReport> {
   const db = new Client({ connectionString: opts.databaseUrl });
   await db.connect();
@@ -194,7 +275,7 @@ export async function runAllocationBench(opts: {
   try {
     for (let i = 0; i < opts.cases; i++) {
       const seed = (opts.seed ?? 9000) + i;
-      const c = makeCase(seed);
+      const c = opts.kind === 'trap' ? makeTrapCase(seed, i) : makeCase(seed);
       if (c.demand.length === 0) continue;
       await loadData(db, c, `bench:${seed}`);
       const res = await fetch(`${opts.baseUrl}/api/v1/checkout`, {
@@ -259,8 +340,23 @@ export async function runAllocationBench(opts: {
   };
   const optimal = rows.filter((r) => r.optimal);
   return {
+    kind: opts.kind ?? 'random',
     cases: rows.length,
-    ok: errors.length === 0 && mismatches.length === 0 && splitRate.ours < splitRate.perLineGreedy,
+    oursFewerShipmentsThan: {
+      perLineGreedy: rows.filter((r) => r.ours < r.greedy).length,
+      setCoverGreedy: rows.filter((r) => r.ours < r.cover).length,
+    },
+    oursMoreShipmentsThan: {
+      perLineGreedy: rows.filter((r) => r.ours > r.greedy).length,
+      setCoverGreedy: rows.filter((r) => r.ours > r.cover).length,
+    },
+    ok:
+      errors.length === 0 &&
+      mismatches.length === 0 &&
+      rows.every((r) => r.ours <= r.greedy && r.ours <= r.cover) &&
+      (opts.kind === 'trap'
+        ? rows.some((r) => r.ours < r.cover)
+        : splitRate.ours < splitRate.perLineGreedy),
     splitRate,
     avgShipments: {
       perLineGreedy: avg((r) => r.greedy),
@@ -281,9 +377,10 @@ export async function runAllocationBench(opts: {
 
 export function summariseBench(r: BenchReport): string {
   return [
-    `Allocation benchmark: ${r.cases} orders, each checked out through the real API (${r.ok ? 'PASS' : 'FAIL'})`,
+    `Allocation benchmark, ${r.kind === 'trap' ? 'trap cases where greedy set cover goes wrong' : 'small random cases'}: ${r.cases} orders, each checked out through the real API (${r.ok ? 'PASS' : 'FAIL'})`,
     `  split-shipment rate   per-line greedy ${(r.splitRate.perLineGreedy * 100).toFixed(1)}%   set-cover greedy ${(r.splitRate.setCoverGreedy * 100).toFixed(1)}%   ours ${(r.splitRate.ours * 100).toFixed(1)}%   exhaustive ${(r.splitRate.exhaustive * 100).toFixed(1)}%`,
     `  average shipments     per-line greedy ${r.avgShipments.perLineGreedy}   set-cover greedy ${r.avgShipments.setCoverGreedy}   ours ${r.avgShipments.ours}   exhaustive ${r.avgShipments.exhaustive}`,
+    `  ours used fewer shipments than per-line greedy in ${r.oursFewerShipmentsThan.perLineGreedy} orders and than set-cover greedy in ${r.oursFewerShipmentsThan.setCoverGreedy}; more than either in ${r.oursMoreShipmentsThan.perLineGreedy + r.oursMoreShipmentsThan.setCoverGreedy}`,
     `  ours proved optimal in ${r.ours.optimal} cases; matched exhaustive search in ${r.ours.matchedExhaustiveWhenOptimal} of them`,
     `  search time: avg ${r.ours.avgSearchMs} ms, max ${r.ours.maxSearchMs} ms (budget 50 ms)`,
     `  errors: ${r.errors.length}`,
