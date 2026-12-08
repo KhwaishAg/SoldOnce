@@ -1,4 +1,6 @@
 import { Route, Routes } from 'react-router';
+import { OrderDetail } from '../pages/OrderDetail';
+import { Orders } from '../pages/Orders';
 import { Overview } from '../pages/Overview';
 import { Placeholder } from '../pages/Placeholder';
 import { Shell } from './Shell';
@@ -8,16 +10,8 @@ export function App() {
     <Shell>
       <Routes>
         <Route path="/" element={<Overview />} />
-        <Route
-          path="/orders/*"
-          element={
-            <Placeholder
-              title="Orders"
-              step={2}
-              sub="Orders by state, and each order's saga timeline, lease and attempts."
-            />
-          }
-        />
+        <Route path="/orders" element={<Orders />} />
+        <Route path="/orders/:id" element={<OrderDetail />} />
         <Route
           path="/allocation"
           element={
