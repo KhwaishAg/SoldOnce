@@ -5,8 +5,9 @@
   "description": "Test harness for SoldOnce. Never imports application code.",
   "scripts": {
     "seed": "ts-node data-generator/src/cli.ts",
-    "lint": "eslint \"data-generator/**/*.ts\"",
-    "test": "jest"
+    "lint": "eslint \"{data-generator,mock-payment}/**/*.ts\"",
+    "test": "jest",
+    "mock-payment": "ts-node mock-payment/src/server.ts"
   },
   "dependencies": {
     "pg": "^8.23.1"
