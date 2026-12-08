@@ -22,8 +22,15 @@ const outcome = {
   201: new Counter('checkout_201_confirmed'),
   202: new Counter('checkout_202_accepted'),
   402: new Counter('checkout_402_declined'),
-  409: new Counter('checkout_409_conflict'),
+  422: new Counter('checkout_422_key_reused'),
 };
+// A 409 means different things; count each error code on its own.
+const conflicts = {
+  OUT_OF_STOCK: new Counter('checkout_409_out_of_stock'),
+  REQUEST_IN_PROGRESS: new Counter('checkout_409_in_progress'),
+  CHECKOUT_FAILED: new Counter('checkout_409_checkout_failed'),
+};
+const otherConflict = new Counter('checkout_409_other');
 const otherStatus = new Counter('checkout_other_status');
 const retries = new Counter('client_retries');
 const gaveUp = new Counter('client_gave_up');
@@ -75,7 +82,17 @@ export function checkout() {
   const started = Date.now();
   const res = post('/api/v1/checkout', item.key, item.body, 'checkout');
   checkoutMs.add(Date.now() - started);
-  (outcome[res.status] || otherStatus).add(1);
+  if (res.status === 409) {
+    let code = '';
+    try {
+      code = res.json('error.code');
+    } catch (e) {
+      code = '';
+    }
+    (conflicts[code] || otherConflict).add(1);
+  } else {
+    (outcome[res.status] || otherStatus).add(1);
+  }
 }
 
 export function reserve() {
