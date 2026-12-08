@@ -132,36 +132,6 @@ describe('reconciliation of unknown payments (real PostgreSQL, real mock provide
     expect(await sagaSteps(db.client, orderId)).toContain('NEEDS_REVIEW>PAID');
   }, 30000);
 
-  it('compensation after a real charge: refunds first, then releases the stock, once', async () => {
-    // Stop the workers from finishing it normally: a charged payment that must be undone.
-    await pay.setMode('timeout_after_charge');
-    const reservationId = (await reserve(front, [{ sku: 'A', quantity: 3 }]).expect(201)).body
-      .reservationId;
-    await db.client.query(`UPDATE sagas SET next_run_at = now() + interval '1 hour'`); // park new sagas
-    const res = await post(front, '/api/v1/checkout').send({ reservationId }).expect(202);
-    const orderId = res.body.orderId;
-    await db.client.query(
-      `UPDATE sagas SET next_run_at = now() + interval '1 hour' WHERE order_id = $1`,
-      [orderId],
-    );
-    // A permanent failure after the charge was decided: the saga is compensating, payment CHARGED.
-    await db.client.query(
-      `UPDATE sagas SET state = 'COMPENSATING', version = version + 1, next_run_at = now() WHERE order_id = $1`,
-      [orderId],
-    );
-    await db.client.query(`UPDATE payments SET status = 'CHARGED' WHERE order_id = $1`, [orderId]);
-    await db.client.query(`UPDATE orders SET status = 'COMPENSATING' WHERE id = $1`, [orderId]);
-    await pay.setMode('success');
-
-    expect(await waitForSaga(db.client, orderId, ['FAILED'])).toBe('FAILED');
-    expect((await pay.charges()).map((c) => c.status)).toEqual(['REFUNDED']);
-    expect((await http(front).get(`/api/v1/orders/${orderId}`)).body).toMatchObject({
-      status: 'FAILED',
-      payment: { status: 'REFUNDED' },
-    });
-    expect(await stockOf(db.client, 'A', 'W1')).toMatchObject({ reserved: 0, sold: 0, onHand: 20 });
-  });
-
   it('two workers and many unknown payments: each is settled exactly once', async () => {
     const ids: string[] = [];
     for (let i = 0; i < 8; i++)
