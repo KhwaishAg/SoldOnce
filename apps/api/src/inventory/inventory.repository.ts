@@ -74,3 +74,69 @@ export async function appendLedger(q: Queryable, entries: LedgerEntry[]): Promis
     ],
   );
 }
+
+export interface InventoryRow {
+  sku: string;
+  nodeId: string;
+  initialQty: number;
+  onHand: number;
+  reserved: number;
+  sold: number;
+  safetyStock: number;
+  free: number;
+  sellable: number;
+}
+
+export async function listInventory(
+  q: Queryable,
+  f: { sku?: string; nodeId?: string; limit: number; offset: number },
+): Promise<InventoryRow[]> {
+  const { rows } = await q.query(
+    `SELECT sku, node_id, initial_qty, on_hand, reserved, sold, safety_stock,
+            on_hand - reserved AS free,
+            GREATEST(0, on_hand - reserved - safety_stock) AS sellable
+     FROM inventory
+     WHERE ($1::text IS NULL OR sku = $1) AND ($2::text IS NULL OR node_id = $2)
+     ORDER BY sku, node_id
+     LIMIT $3 OFFSET $4`,
+    [f.sku ?? null, f.nodeId ?? null, f.limit, f.offset],
+  );
+  return rows.map((r) => ({
+    sku: r.sku,
+    nodeId: r.node_id,
+    initialQty: r.initial_qty,
+    onHand: r.on_hand,
+    reserved: r.reserved,
+    sold: r.sold,
+    safetyStock: r.safety_stock,
+    free: r.free,
+    sellable: r.sellable,
+  }));
+}
+
+/**
+ * An operator adjustment moves initial_qty and on_hand by the same amount and leaves sold and
+ * reserved alone. It is refused if on_hand would drop below reserved + safety_stock.
+ */
+export async function adjustStock(
+  q: Queryable,
+  sku: string,
+  nodeId: string,
+  delta: number,
+): Promise<{ initialQty: number; onHand: number } | null> {
+  const { rows } = await q.query(
+    `UPDATE inventory SET initial_qty = initial_qty + $1, on_hand = on_hand + $1
+     WHERE sku = $2 AND node_id = $3 AND on_hand + $1 >= reserved + safety_stock
+     RETURNING initial_qty, on_hand`,
+    [delta, sku, nodeId],
+  );
+  return rows.length === 0 ? null : { initialQty: rows[0].initial_qty, onHand: rows[0].on_hand };
+}
+
+export async function stockExists(q: Queryable, sku: string, nodeId: string): Promise<boolean> {
+  const { rows } = await q.query(`SELECT 1 FROM inventory WHERE sku = $1 AND node_id = $2`, [
+    sku,
+    nodeId,
+  ]);
+  return rows.length > 0;
+}
