@@ -22,6 +22,7 @@ export interface SagaRow {
   state: SagaState;
   version: number;
   leaseOwner: string | null;
+  attempts: number;
 }
 
 export interface OrderRow {
@@ -125,27 +126,97 @@ export async function appendStep(
 /**
  * Moves the saga to `to`, but only if nobody changed it since we read `version` and we still hold
  * an unexpired lease. Returns false otherwise, and the caller must change nothing else.
- * `keepLease` false clears the lease, for terminal states and states a worker picks up later.
+ * `keepLease` false clears the lease, for terminal states and states a worker picks up later
+ * (after `delayMs`).
  */
 export async function transition(
   q: Queryable,
-  s: { orderId: string; version: number; owner: string; to: SagaState; keepLease: boolean },
+  s: {
+    orderId: string;
+    version: number;
+    owner: string;
+    to: SagaState;
+    keepLease: boolean;
+    delayMs?: number;
+  },
 ): Promise<boolean> {
   const res = await q.query(
     `UPDATE sagas
      SET state = $4, version = version + 1,
          lease_owner = CASE WHEN $5 THEN lease_owner END,
          lease_until = CASE WHEN $5 THEN lease_until END,
-         next_run_at = clock_timestamp()
+         next_run_at = clock_timestamp() + make_interval(secs => $6::float8 / 1000)
      WHERE order_id = $1 AND version = $2 AND lease_owner = $3 AND lease_until > clock_timestamp()`,
-    [s.orderId, s.version, s.owner, s.to, s.keepLease],
+    [s.orderId, s.version, s.owner, s.to, s.keepLease, s.delayMs ?? 0],
   );
   return res.rowCount === 1;
 }
 
+/**
+ * Gives the saga back, unchanged, to be tried again after `delayMs`. Same version and lease check
+ * as a transition, so a stale worker cannot reschedule a saga it no longer owns.
+ */
+export async function reschedule(
+  q: Queryable,
+  s: { orderId: string; version: number; owner: string; delayMs: number },
+): Promise<boolean> {
+  const res = await q.query(
+    `UPDATE sagas
+     SET version = version + 1, lease_owner = NULL, lease_until = NULL,
+         next_run_at = clock_timestamp() + make_interval(secs => $4::float8 / 1000)
+     WHERE order_id = $1 AND version = $2 AND lease_owner = $3 AND lease_until > clock_timestamp()`,
+    [s.orderId, s.version, s.owner, s.delayMs],
+  );
+  return res.rowCount === 1;
+}
+
+/**
+ * FR-9. Claims sagas that are not finished, whose lease is gone (expired, or released for a later
+ * retry) and whose retry time has come. SKIP LOCKED means two workers never claim the same saga.
+ * The claim bumps the version, so the previous owner's late writes all fail their version check.
+ */
+export async function claimDue(
+  q: Queryable,
+  owner: string,
+  leaseSeconds: number,
+  limit: number,
+): Promise<Array<{ orderId: string; state: SagaState; previousOwner: string | null }>> {
+  const { rows } = await q.query(
+    `WITH due AS (
+       SELECT order_id, lease_owner AS previous_owner FROM sagas
+       WHERE state NOT IN ('CONFIRMED', 'PAYMENT_DECLINED', 'FAILED')
+         AND (lease_until IS NULL OR lease_until < clock_timestamp())
+         AND next_run_at <= clock_timestamp()
+       ORDER BY next_run_at
+       LIMIT $3
+       FOR UPDATE SKIP LOCKED
+     )
+     UPDATE sagas s
+     SET lease_owner = $1, lease_until = clock_timestamp() + make_interval(secs => $2),
+         version = s.version + 1, attempts = s.attempts + 1
+     FROM due WHERE s.order_id = due.order_id
+     RETURNING s.order_id, s.state, due.previous_owner`,
+    [owner, leaseSeconds, limit],
+  );
+  return rows.map((r) => ({
+    orderId: r.order_id,
+    state: r.state,
+    previousOwner: r.previous_owner,
+  }));
+}
+
+/** Seconds since the payment reference was created, by the database clock. */
+export async function paymentAgeSeconds(q: Queryable, orderId: string): Promise<number> {
+  const { rows } = await q.query(
+    `SELECT EXTRACT(EPOCH FROM clock_timestamp() - created_at)::float8 AS age FROM payments WHERE order_id = $1`,
+    [orderId],
+  );
+  return Number(rows[0].age);
+}
+
 export async function loadSaga(q: Queryable, orderId: string): Promise<SagaRow | null> {
   const { rows } = await q.query(
-    `SELECT order_id, state, version, lease_owner FROM sagas WHERE order_id = $1`,
+    `SELECT order_id, state, version, lease_owner, attempts FROM sagas WHERE order_id = $1`,
     [orderId],
   );
   if (rows.length === 0) return null;
@@ -154,6 +225,7 @@ export async function loadSaga(q: Queryable, orderId: string): Promise<SagaRow |
     state: rows[0].state,
     version: rows[0].version,
     leaseOwner: rows[0].lease_owner,
+    attempts: rows[0].attempts,
   };
 }
 
