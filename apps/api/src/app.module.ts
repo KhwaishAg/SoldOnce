@@ -2,6 +2,7 @@ import { MiddlewareConsumer, Module, NestModule, RequestMethod } from '@nestjs/c
 import { APP_FILTER } from '@nestjs/core';
 import { ApiExceptionFilter } from './common/api-exception.filter';
 import { CorrelationMiddleware } from './common/correlation.middleware';
+import { CheckoutModule } from './checkout/checkout.module';
 import { DatabaseModule } from './common/database.module';
 import { IdempotencyModule } from './idempotency/idempotency.module';
 import { InventoryModule } from './inventory/inventory.module';
@@ -17,6 +18,7 @@ import { WorkersModule } from './workers/workers.module';
     InventoryModule,
     ReservationModule,
     WorkersModule,
+    CheckoutModule,
   ],
   providers: [{ provide: APP_FILTER, useClass: ApiExceptionFilter }],
 })
