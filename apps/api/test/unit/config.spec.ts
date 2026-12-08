@@ -9,6 +9,8 @@ describe('loadConfig', () => {
       reservationTtlSeconds: 300,
       sweepIntervalMs: 1000,
       sweeperEnabled: true,
+      idempotencyWaitMs: 10000,
+      idempotencyLockTimeoutMs: 10000,
     });
   });
 
