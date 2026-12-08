@@ -301,10 +301,16 @@ export async function sellLines(q: Queryable, orderId: string, reservationId: st
 }
 
 /**
- * Phase 4 allocation: the order ships from the nodes its reservation already holds. Writes the
- * allocation rows with each node's real distance to the customer, and a run record that says so.
+ * Last fallback of FR-8: the order ships from the nodes its reservation already holds. Writes
+ * the allocation rows with each node's real distance to the customer, and a run record that
+ * says why the search's plan was not used.
  */
-export async function allocateFromHolds(q: Queryable, orderId: string, reservationId: string) {
+export async function allocateFromHolds(
+  q: Queryable,
+  orderId: string,
+  reservationId: string,
+  reason: string,
+) {
   const { rows } = await q.query(
     `INSERT INTO allocations (order_id, sku, node_id, qty, distance_km)
      SELECT $1, l.sku, l.node_id, l.qty,
@@ -323,7 +329,7 @@ export async function allocateFromHolds(q: Queryable, orderId: string, reservati
   const totalKm = [...nodes.values()].reduce((a, b) => a + b, 0);
   await q.query(
     `INSERT INTO allocation_runs (order_id, algorithm, optimal, explored, duration_ms, explanation)
-     VALUES ($1, 'existing-holds-v0', false, 0, 0, $2::jsonb)`,
+     VALUES ($1, 'existing-holds', false, 0, 0, $2::jsonb)`,
     [
       orderId,
       JSON.stringify({
@@ -331,7 +337,7 @@ export async function allocateFromHolds(q: Queryable, orderId: string, reservati
         totalDistanceKm: Number(totalKm.toFixed(3)),
         selected: [...nodes.keys()].map((node) => ({
           node,
-          reason: 'already held by the reservation',
+          reason,
         })),
         rejected: [],
       }),

@@ -1,5 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PoolClient } from 'pg';
+import { allocate } from '../allocation/allocate';
+import { AllocationStore } from '../allocation/allocation.store';
 import { loadConfig } from '../common/config';
 import { crashPoint } from '../common/crash-points';
 import { DatabaseService } from '../common/database.service';
@@ -61,6 +63,7 @@ export class SagaRunner {
     private readonly db: DatabaseService,
     private readonly payment: PaymentClient,
     private readonly inventory: InventoryService,
+    private readonly allocation: AllocationStore,
   ) {}
 
   /**
@@ -249,7 +252,25 @@ export class SagaRunner {
       ]);
       if (rows[0]?.status !== 'LOCKED')
         throw new PermanentFailure('the reservation is no longer locked');
-      await allocateFromHolds(c, order.id, order.reservationId);
+      // FR-8: search for the best plan, then move the holds to it in this transaction. If that
+      // fails, the reservation's holds are already a valid plan, so the order keeps them.
+      const input = await this.allocation.snapshot(c, order.id, order.reservationId);
+      const plan = allocate(input, {
+        budgetMs: this.config.allocationBudgetMs,
+        maxCandidates: this.config.allocationMaxCandidates,
+      });
+      if (plan && (await this.allocation.tryMoveHolds(order.reservationId, plan.lines, c))) {
+        await this.allocation.save(c, order.id, plan);
+      } else {
+        const why = plan ? 'moving the holds failed' : 'no plan found';
+        this.logger.warn(`order ${order.id}: ${why}; keeping the reservation's holds`);
+        await allocateFromHolds(
+          c,
+          order.id,
+          order.reservationId,
+          `${why}; kept the reservation's holds`,
+        );
+      }
       await setOrderStatus(c, order.id, 'ALLOCATED');
     });
     crashPoint('AFTER_HOLDS_MOVED');
