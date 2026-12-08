@@ -1,16 +1,18 @@
+# Works without a .env file: every variable has a local default. Copy .env.example to .env
+# only to change them. Everything listens on 127.0.0.1 only.
 services:
   postgres:
     image: postgres:16
     environment:
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:-soldonce}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-soldonce-local}
+      POSTGRES_DB: ${POSTGRES_DB:-soldonce}
     ports:
       - "127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-soldonce} -d ${POSTGRES_DB:-soldonce}"]
       interval: 2s
       timeout: 3s
       retries: 60
@@ -21,7 +23,7 @@ services:
       context: ./apps/api
       target: migrate
     environment:
-      DATABASE_URL: ${DATABASE_URL}
+      DATABASE_URL: ${DATABASE_URL:-postgres://soldonce:soldonce-local@postgres:5432/soldonce}
     depends_on:
       postgres:
         condition: service_healthy
@@ -42,7 +44,7 @@ services:
   api1:
     build: ./apps/api
     environment:
-      DATABASE_URL: ${DATABASE_URL}
+      DATABASE_URL: ${DATABASE_URL:-postgres://soldonce:soldonce-local@postgres:5432/soldonce}
       REPLICA_ID: R1
       PORT: 3000
       PAYMENT_URL: http://mock-payment:4000
@@ -58,7 +60,7 @@ services:
   api2:
     build: ./apps/api
     environment:
-      DATABASE_URL: ${DATABASE_URL}
+      DATABASE_URL: ${DATABASE_URL:-postgres://soldonce:soldonce-local@postgres:5432/soldonce}
       REPLICA_ID: R2
       PORT: 3000
       PAYMENT_URL: http://mock-payment:4000
@@ -73,13 +75,12 @@ services:
   nginx:
     image: nginx:1.27-alpine
     ports:
-      - "8080:80"
+      - "127.0.0.1:8080:80"
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
     depends_on:
       - api1
       - api2
-
 
   # k6 load generator. Not started by `docker compose up`; the demo runs it with
   # `docker compose --profile load run --rm k6 run /scripts/k6/checkout.js`.
