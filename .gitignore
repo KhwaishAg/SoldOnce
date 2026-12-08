@@ -11,3 +11,4 @@ docs/*
 CLAUDE.md
 harness/customers.json
 harness/load/out/
+.claude/
