@@ -20,7 +20,8 @@ import { replay } from '../load/src/replay';
 
 const env = (name: string, fallback: string) => process.env[name] ?? fallback;
 const CHECKOUTS = Number(env('DEMO_CHECKOUTS', '5000'));
-const KILL_AFTER_S = Number(env('DEMO_KILL_AFTER_S', '20'));
+// The checkout storm starts at 17 s (after the reservation scenario); kill a replica inside it.
+const KILL_AFTER_S = Number(env('DEMO_KILL_AFTER_S', '32'));
 const SETTLE_MAX_S = Number(env('DEMO_SETTLE_MAX_S', '360'));
 const BENCH_CASES = Number(env('DEMO_BENCH_CASES', '200'));
 const BASE = 'http://localhost:8080';

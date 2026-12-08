@@ -1,6 +1,8 @@
 // k6 load test. Runs in the grafana/k6 container (Compose profile "load").
-// Scenario "checkouts": every planned cart checkout through nginx, as fast as the VUs allow.
-// Scenario "reservations": 200 reservations per second, each released again unless abandoned.
+// Scenario "reservations" (first, alone, 0-15 s): 200 reservations per second, each released
+// again unless abandoned. Measured on its own, as NFR-5 describes.
+// Scenario "checkouts" (from 17 s): every planned cart checkout through nginx, as fast as the
+// VUs allow. The replica is killed during this storm.
 // A client retries with the SAME key on 5xx, connection errors and 409 REQUEST_IN_PROGRESS,
 // exactly as the design expects real clients to do when a replica dies under them.
 import http from 'k6/http';
@@ -33,6 +35,7 @@ export const options = {
       exec: 'checkout',
       vus: Number(__ENV.VUS || 200),
       iterations: checkouts.length,
+      startTime: __ENV.CHECKOUT_START || '17s',
       maxDuration: '15m',
     },
     reservations: {
