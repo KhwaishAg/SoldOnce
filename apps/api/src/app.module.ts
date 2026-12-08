@@ -2,6 +2,7 @@ import { MiddlewareConsumer, Module, NestModule, RequestMethod } from '@nestjs/c
 import { APP_FILTER } from '@nestjs/core';
 import { ApiExceptionFilter } from './common/api-exception.filter';
 import { CorrelationMiddleware } from './common/correlation.middleware';
+import { InFlightMiddleware } from './observability/in-flight.middleware';
 import { CheckoutModule } from './checkout/checkout.module';
 import { DatabaseModule } from './common/database.module';
 import { IdempotencyModule } from './idempotency/idempotency.module';
@@ -24,6 +25,8 @@ import { WorkersModule } from './workers/workers.module';
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
-    consumer.apply(CorrelationMiddleware).forRoutes({ path: '*path', method: RequestMethod.ALL });
+    consumer
+      .apply(CorrelationMiddleware, InFlightMiddleware)
+      .forRoutes({ path: '*path', method: RequestMethod.ALL });
   }
 }
