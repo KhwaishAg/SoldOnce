@@ -27,15 +27,30 @@ services:
         condition: service_healthy
     restart: "no"
 
+  # The mock payment provider runs in its own container, so killing a replica does not erase
+  # what was charged. TEST_MODE enables its mode switch and charge list for the harness.
+  mock-payment:
+    build:
+      context: ./harness
+      dockerfile: mock-payment/Dockerfile
+    environment:
+      PORT: 4000
+      TEST_MODE: "true"
+    ports:
+      - "127.0.0.1:4000:4000"
+
   api1:
     build: ./apps/api
     environment:
       DATABASE_URL: ${DATABASE_URL}
       REPLICA_ID: R1
       PORT: 3000
+      PAYMENT_URL: http://mock-payment:4000
     depends_on:
       migrate:
         condition: service_completed_successfully
+      mock-payment:
+        condition: service_started
 
   api2:
     build: ./apps/api
@@ -43,9 +58,12 @@ services:
       DATABASE_URL: ${DATABASE_URL}
       REPLICA_ID: R2
       PORT: 3000
+      PAYMENT_URL: http://mock-payment:4000
     depends_on:
       migrate:
         condition: service_completed_successfully
+      mock-payment:
+        condition: service_started
 
   nginx:
     image: nginx:1.27-alpine
