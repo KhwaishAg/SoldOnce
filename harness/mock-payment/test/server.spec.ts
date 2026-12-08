@@ -42,6 +42,15 @@ describe('mock payment HTTP API', () => {
     expect((await call('POST', '/charges/p1/refund')).body.status).toBe('REFUNDED');
   });
 
+  it('can answer slowly but still successfully', async () => {
+    await setMode('success', { delayMs: 300 });
+    const started = Date.now();
+    expect((await call('POST', '/charges', { reference: 's', amountMinor: 1 })).body.status).toBe(
+      'CHARGED',
+    );
+    expect(Date.now() - started).toBeGreaterThanOrEqual(280);
+  });
+
   it('answers 404 NOT_FOUND for a reference it never saw', async () => {
     expect(await call('GET', '/charges/nope')).toEqual({
       status: 404,

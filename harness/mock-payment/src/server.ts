@@ -58,7 +58,12 @@ export function createMockPaymentServer(opts: ServerOptions): Server {
             return send(res, 400, { error: `mode must be one of ${MODES.join(', ')}` });
           provider.mode = body.mode as Mode;
           if (typeof body.lateChargeMs === 'number') provider.lateChargeMs = body.lateChargeMs;
-          return send(res, 200, { mode: provider.mode, lateChargeMs: provider.lateChargeMs });
+          provider.delayMs = typeof body.delayMs === 'number' ? body.delayMs : 0;
+          return send(res, 200, {
+            mode: provider.mode,
+            lateChargeMs: provider.lateChargeMs,
+            delayMs: provider.delayMs,
+          });
         }
         if (method === 'GET' && parts[1] === 'charges')
           return send(res, 200, { charges: provider.all() });

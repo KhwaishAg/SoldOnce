@@ -57,6 +57,8 @@ export class Provider {
   mode: Mode = 'random';
   /** How long a late charge waits before it lands. */
   lateChargeMs = 3000;
+  /** Extra delay before any normal answer, to make a slow but successful provider. */
+  delayMs = 0;
 
   constructor(seed = 20261208) {
     this.random = rng(seed);
