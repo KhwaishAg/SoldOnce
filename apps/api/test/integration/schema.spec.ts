@@ -20,7 +20,7 @@ describe('schema (real PostgreSQL, migrated from empty)', () => {
   afterAll(async () => db?.stop());
 
   beforeEach(async () => {
-    await db.client.query('TRUNCATE products, nodes CASCADE');
+    await db.client.query('TRUNCATE products, nodes, reservations, idempotency_records CASCADE');
     await db.client.query(
       `INSERT INTO products (sku, name, price_minor) VALUES ('A', 'Shirt', 1000)`,
     );
