@@ -205,16 +205,16 @@ describe('idempotency (real PostgreSQL, two app instances)', () => {
     }, 60000);
   });
 
-  describe('death before commit', () => {
+  describe('an error just before commit', () => {
     afterEach(async () => {
       await db.client.query('DROP TRIGGER IF EXISTS fail_complete ON idempotency_records');
     });
 
-    it('rolls back the effect and the key together, so a retry runs fresh', async () => {
+    it('rolls back the effect and the key together, so a retry runs fresh (a forced error; the real kill -9 test is in Phase 5)', async () => {
       await db.client.query(`
         CREATE OR REPLACE FUNCTION fail_complete() RETURNS trigger AS $$
         BEGIN
-          IF NEW.response_code = 201 THEN RAISE EXCEPTION 'simulated crash before commit'; END IF;
+          IF NEW.response_code = 201 THEN RAISE EXCEPTION 'forced error just before commit'; END IF;
           RETURN NEW;
         END $$ LANGUAGE plpgsql`);
       await db.client.query(
