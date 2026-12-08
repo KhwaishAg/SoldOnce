@@ -134,6 +134,8 @@ async function main() {
 
   log('starting the stack: PostgreSQL, two API replicas, nginx, mock payment provider');
   compose('up -d --build');
+  // nginx resolves the replicas' addresses when it starts; recreated replicas need a fresh nginx.
+  compose('restart nginx');
   await waitFor(`${BASE}/ready`, 180);
   await waitFor(`${REPLICAS.api1}/health`, 60);
   await waitFor(`${REPLICAS.api2}/health`, 60);
@@ -212,6 +214,8 @@ async function main() {
   log('restarting api1');
   startReplica('api1');
   await waitFor(`${REPLICAS.api1}/health`, 120);
+  compose('restart nginx');
+  await waitFor(`${BASE}/ready`, 60);
   poller.stop();
 
   log('replay: 500 random checkout keys with the same body');
