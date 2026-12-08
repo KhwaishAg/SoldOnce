@@ -12,6 +12,12 @@ export interface AppConfig {
   idempotencyWaitMs: number;
   /** How long a duplicate may wait on an uncommitted key in the database (lock_timeout). */
   idempotencyLockTimeoutMs: number;
+  /** Base URL of the payment provider. */
+  paymentUrl: string;
+  /** Timeout for one provider call. Must be shorter than the saga lease. */
+  paymentTimeoutMs: number;
+  /** How long a replica owns a saga it is driving before another may take it over. */
+  sagaLeaseSeconds: number;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -24,5 +30,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     sweeperEnabled: (env.SWEEPER_ENABLED ?? 'true') !== 'false',
     idempotencyWaitMs: Number(env.IDEMPOTENCY_WAIT_MS ?? 10000),
     idempotencyLockTimeoutMs: Number(env.IDEMPOTENCY_LOCK_TIMEOUT_MS ?? 10000),
+    paymentUrl: env.PAYMENT_URL ?? 'http://mock-payment:4000',
+    paymentTimeoutMs: Number(env.PAYMENT_TIMEOUT_MS ?? 2000),
+    sagaLeaseSeconds: Number(env.SAGA_LEASE_SECONDS ?? 30),
   };
 }

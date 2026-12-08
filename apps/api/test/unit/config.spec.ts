@@ -11,6 +11,9 @@ describe('loadConfig', () => {
       sweeperEnabled: true,
       idempotencyWaitMs: 10000,
       idempotencyLockTimeoutMs: 10000,
+      paymentUrl: 'http://mock-payment:4000',
+      paymentTimeoutMs: 2000,
+      sagaLeaseSeconds: 30,
     });
   });
 
@@ -29,6 +32,24 @@ describe('loadConfig', () => {
       reservationTtlSeconds: 2,
       sweepIntervalMs: 200,
       sweeperEnabled: false,
+    });
+  });
+
+  it('reads idempotency timeouts', () => {
+    const cfg = loadConfig({ IDEMPOTENCY_WAIT_MS: '1500', IDEMPOTENCY_LOCK_TIMEOUT_MS: '1000' });
+    expect(cfg).toMatchObject({ idempotencyWaitMs: 1500, idempotencyLockTimeoutMs: 1000 });
+  });
+
+  it('reads payment and saga settings', () => {
+    const cfg = loadConfig({
+      PAYMENT_URL: 'http://p',
+      PAYMENT_TIMEOUT_MS: '500',
+      SAGA_LEASE_SECONDS: '5',
+    });
+    expect(cfg).toMatchObject({
+      paymentUrl: 'http://p',
+      paymentTimeoutMs: 500,
+      sagaLeaseSeconds: 5,
     });
   });
 });
