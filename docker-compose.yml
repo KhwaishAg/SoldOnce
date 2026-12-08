@@ -48,9 +48,13 @@ services:
       REPLICA_ID: R1
       PORT: 3000
       PAYMENT_URL: http://mock-payment:4000
+      REPORTS_DIR: /reports
     # Exposed only on this machine, so the harness can read each replica's /metrics directly.
     ports:
       - "127.0.0.1:3001:3000"
+    # The harness's latest reports, read-only, for the dashboard's "last invariant check".
+    volumes:
+      - ./harness/reports:/reports:ro
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -64,8 +68,11 @@ services:
       REPLICA_ID: R2
       PORT: 3000
       PAYMENT_URL: http://mock-payment:4000
+      REPORTS_DIR: /reports
     ports:
       - "127.0.0.1:3002:3000"
+    volumes:
+      - ./harness/reports:/reports:ro
     depends_on:
       migrate:
         condition: service_completed_successfully
