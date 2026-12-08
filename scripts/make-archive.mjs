@@ -30,7 +30,9 @@ if (existsSync(zip)) rmSync(zip);
 try {
   run(`zip -qr "${zip}" ${NAME}`, work);
 } catch {
-  run(`tar -a -c -f "${zip}" ${NAME}`, work); // Windows ships bsdtar, which writes zip files
+  // Windows ships bsdtar, which writes zip files. Name it fully: GNU tar from Git Bash cannot.
+  const tar = process.platform === 'win32' ? `"${path.join(process.env.SystemRoot ?? 'C:\Windows', 'System32', 'tar.exe')}"` : 'tar';
+  run(`${tar} -a -c -f "${zip}" ${NAME}`, work);
 }
 rmSync(work, { recursive: true, force: true });
 
