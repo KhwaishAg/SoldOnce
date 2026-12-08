@@ -84,11 +84,12 @@ export async function stockInvariantProblems(client: Client): Promise<string[]> 
   await check(
     'I5 ledger replays to stock',
     `SELECT i.sku, i.node_id FROM inventory i
-     WHERE (i.on_hand, i.reserved, i.sold) IS DISTINCT FROM (
-       SELECT COALESCE(sum(CASE WHEN type IN ('SEED','ADJUST') THEN qty WHEN type = 'SALE' THEN -qty ELSE 0 END), 0),
-              COALESCE(sum(CASE WHEN type IN ('HOLD','MOVE') THEN qty WHEN type IN ('RELEASE','SALE') THEN -qty ELSE 0 END), 0),
-              COALESCE(sum(CASE WHEN type = 'SALE' THEN qty ELSE 0 END), 0)
-       FROM stock_ledger l WHERE l.sku = i.sku AND l.node_id = i.node_id)`,
+     CROSS JOIN LATERAL (
+       SELECT COALESCE(sum(CASE WHEN type IN ('SEED','ADJUST') THEN qty WHEN type = 'SALE' THEN -qty ELSE 0 END), 0)::int AS on_hand,
+              COALESCE(sum(CASE WHEN type IN ('HOLD','MOVE') THEN qty WHEN type IN ('RELEASE','SALE') THEN -qty ELSE 0 END), 0)::int AS reserved,
+              COALESCE(sum(CASE WHEN type = 'SALE' THEN qty ELSE 0 END), 0)::int AS sold
+       FROM stock_ledger l WHERE l.sku = i.sku AND l.node_id = i.node_id) r
+     WHERE (i.on_hand, i.reserved, i.sold) IS DISTINCT FROM (r.on_hand, r.reserved, r.sold)`,
   );
   return problems;
 }

@@ -62,10 +62,13 @@ describe('reservations (real PostgreSQL)', () => {
   });
 
   it('is all or nothing: one short line means no line is held', async () => {
-    await db.client.query(`INSERT INTO products (sku, name, price_minor) VALUES ('B', 'B', 1)`);
-    await db.client.query(
-      `INSERT INTO inventory (sku, node_id, initial_qty, on_hand, reserved, sold, safety_stock) VALUES ('B', 'W1', 1, 1, 0, 0, 0)`,
-    );
+    await seedStock(db.client, {
+      nodes: [{ id: 'W1', type: 'WAREHOUSE', km: 10 }],
+      rows: [
+        { sku: 'A', node: 'W1', initial: 10 },
+        { sku: 'B', node: 'W1', initial: 1 },
+      ],
+    });
     await reserve(app, [
       { sku: 'A', quantity: 2 },
       { sku: 'B', quantity: 2 },

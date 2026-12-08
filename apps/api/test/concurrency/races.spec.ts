@@ -1,6 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { startMigratedDb, TestDb } from '../helpers/db';
-import { createApp, http, reserve } from '../helpers/app';
+import { createApp, reserve } from '../helpers/app';
 import { seedStock, stockInvariantProblems, stockOf, totalReserved } from '../helpers/stock';
 import { ExpirySweeper } from '../../src/workers/expiry-sweeper';
 
@@ -146,6 +146,5 @@ describe('concurrency across two app instances (real PostgreSQL)', () => {
     );
     expect(states).toEqual([{ status: 'EXPIRED', n: 20 }]);
     expect(await stockInvariantProblems(db.client)).toEqual([]);
-    void http;
   }, 60000);
 });
