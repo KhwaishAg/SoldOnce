@@ -73,6 +73,23 @@ describe('concurrency across two app instances (real PostgreSQL)', () => {
     expect(await stockInvariantProblems(db.client)).toEqual([]);
   }, 60000);
 
+  it('no false out-of-stock: when there is enough stock in total, every request is held', async () => {
+    // 60 units over 6 nodes, 60 buyers of 1 unit at once. Many lose races on the nearest nodes,
+    // but stock always remains somewhere, so none may be told OUT_OF_STOCK.
+    await seedStock(db.client, {
+      nodes: [1, 2, 3, 4, 5, 6].map((n) => ({ id: `N${n}`, km: n * 5 })),
+      rows: [1, 2, 3, 4, 5, 6].map((n) => ({ sku: 'H', node: `N${n}`, initial: 10 })),
+    });
+    const results = await Promise.all(
+      Array.from({ length: 60 }, (_, i) =>
+        reserve(apps()[i % 2], [{ sku: 'H', quantity: 1 }], `C-${i}`),
+      ),
+    );
+    expect(statuses(results).filter((c) => c !== 201)).toEqual([]);
+    expect(await totalReserved(db.client, 'H')).toBe(60);
+    expect(await stockInvariantProblems(db.client)).toEqual([]);
+  }, 60000);
+
   it('overlapping multi-SKU carts: no partial holds, no deadlock failures', async () => {
     await seedStock(db.client, {
       nodes: [
