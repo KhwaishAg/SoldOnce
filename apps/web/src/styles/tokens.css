@@ -1,0 +1,51 @@
+/*
+ * Colour tokens from docs/UI.md section 2. Components use these variables, never raw hex.
+ * Light is the default; [data-theme="dark"] on <html> switches every token at once.
+ */
+:root {
+  --bg: #eceae7;
+  --sidebar: #1c0d06;
+  --sidebar-text: #eceae7;
+  --surface: #ffffff;
+  --surface-2: #f7f6f4;
+  --text: #3f322e;
+  --text-muted: #665a55;
+  --border: #c9c7c3;
+  --action: #fa6a42;
+  --on-action: #1c0a03;
+  --accent-text: #9c400e;
+  --success: #1f6b49;
+  --warning: #7a5200;
+  --danger: #a32f38;
+  --info: #3f5f7a;
+
+  /* Data colours: always labelled, never the only signal. */
+  --data-sold: #4f2614;
+  --data-held: #bd5e19;
+  --data-sellable: #c9c7c3;
+  --data-safety: #de6b68;
+
+  /* Texture palette, only for the sidebar and the Overview header band. */
+  --texture-1: #5f2b0b;
+  --texture-2: #7e370e;
+  --texture-3: #bd5e19;
+
+  color-scheme: light;
+}
+
+[data-theme='dark'] {
+  --bg: #0f0805;
+  --surface: #1f120c;
+  --surface-2: #2b1a12;
+  --text: #eceae7;
+  --text-muted: #c9c7c3;
+  --border: #4f2614;
+  --accent-text: #fa6a42;
+  --success: #5fbf92;
+  --warning: #e5b25a;
+  --danger: #f2868f;
+  --info: #93b4d4;
+  --data-sold: #7e370e;
+
+  color-scheme: dark;
+}
