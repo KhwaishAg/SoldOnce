@@ -1,4 +1,4 @@
-import { Injectable, OnApplicationShutdown } from '@nestjs/common';
+import { Injectable, Logger, OnApplicationShutdown } from '@nestjs/common';
 import { Pool } from 'pg';
 import { loadConfig } from './config';
 
@@ -9,6 +9,13 @@ export class DatabaseService implements OnApplicationShutdown {
     max: 20,
     connectionTimeoutMillis: 2000,
   });
+
+  private readonly logger = new Logger(DatabaseService.name);
+
+  constructor() {
+    // An idle client can fail when the database restarts. Without a handler this would crash the process.
+    this.pool.on('error', (err) => this.logger.error(`idle database client error: ${err.message}`));
+  }
 
   async ping(): Promise<boolean> {
     try {
