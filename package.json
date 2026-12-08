@@ -1,0 +1,8 @@
+{
+  "name": "soldonce",
+  "private": true,
+  "description": "Distributed inventory reservation, checkout and allocation engine",
+  "scripts": {
+    "demo": "npm --prefix harness install --no-audit --no-fund && npm --prefix harness run demo"
+  }
+}

@@ -10,3 +10,4 @@ docs/*
 !docs/DESIGN.md
 CLAUDE.md
 harness/customers.json
+harness/load/out/
