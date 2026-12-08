@@ -43,7 +43,5 @@ export async function orderInvariantProblems(
       `I9: ${i9.rows[0].orders} orders but ${i9.rows[0].keyed} checkout keys point at them`,
     );
   }
-  const twice = charges.filter((c) => c.chargeCalls > 1 && c.status === 'CHARGED');
-  void twice; // repeated calls are fine; the provider keeps one outcome per reference
   return problems;
 }

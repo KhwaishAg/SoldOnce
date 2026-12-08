@@ -10,6 +10,9 @@ export interface AppOptions {
   sweepIntervalMs?: number;
   idempotencyWaitMs?: number;
   idempotencyLockTimeoutMs?: number;
+  paymentUrl?: string;
+  paymentTimeoutMs?: number;
+  leaseSeconds?: number;
 }
 
 /**
@@ -27,6 +30,9 @@ export async function createApp(
   process.env.SWEEP_INTERVAL_MS = String(opts.sweepIntervalMs ?? 200);
   process.env.IDEMPOTENCY_WAIT_MS = String(opts.idempotencyWaitMs ?? 10000);
   process.env.IDEMPOTENCY_LOCK_TIMEOUT_MS = String(opts.idempotencyLockTimeoutMs ?? 10000);
+  process.env.PAYMENT_URL = opts.paymentUrl ?? 'http://127.0.0.1:9';
+  process.env.PAYMENT_TIMEOUT_MS = String(opts.paymentTimeoutMs ?? 800);
+  process.env.SAGA_LEASE_SECONDS = String(opts.leaseSeconds ?? 30);
   const { AppModule } = await import('../../src/app.module');
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
   const app = moduleRef.createNestApplication();

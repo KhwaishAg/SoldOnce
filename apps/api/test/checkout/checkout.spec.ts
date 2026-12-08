@@ -287,11 +287,11 @@ describe('checkout saga (real PostgreSQL, real mock provider, two app instances)
     }, 30000);
 
     it('a duplicate arriving while the first is still paying waits and gets the same answer', async () => {
-      await pay.setMode('success', { delayMs: 1200 });
+      await pay.setMode('success', { delayMs: 600 }); // slow, but inside the 800 ms payment timeout
       const reservationId = await held(r1);
       const key = randomUUID();
       const first = checkout(r1, { reservationId }, key).then((r) => r);
-      await new Promise((r) => setTimeout(r, 300));
+      await new Promise((r) => setTimeout(r, 200));
       const second = await checkout(r2, { reservationId }, key);
       const a = await first;
       expect(a.status).toBe(201);

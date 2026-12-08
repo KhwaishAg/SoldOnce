@@ -46,12 +46,17 @@ export async function startMockPayment(): Promise<MockPayment> {
     },
   );
   const url = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 100; i++) {
+  let up = false;
+  for (let i = 0; i < 150 && !up; i++) {
     try {
-      if ((await fetch(`${url}/health`)).ok) break;
+      up = (await fetch(`${url}/health`)).ok;
     } catch {
       await new Promise((r) => setTimeout(r, 100));
     }
+  }
+  if (!up) {
+    child.kill();
+    throw new Error('the mock payment service did not start');
   }
   const admin = async (method: string, p: string, body?: object) => {
     const res = await fetch(`${url}${p}`, {
