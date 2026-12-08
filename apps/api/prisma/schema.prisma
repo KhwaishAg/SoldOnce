@@ -1,0 +1,5 @@
+// Tables are created by the SQL migrations in prisma/migrations, because CHECK constraints
+// and triggers cannot be expressed here. Models are added when the app needs simple reads.
+datasource db {
+  provider = "postgresql"
+}
