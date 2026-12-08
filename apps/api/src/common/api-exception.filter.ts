@@ -18,6 +18,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
     let message = 'Unexpected error';
     if (exception instanceof ApiError) {
       ({ status, code, message } = exception);
+      res.set(exception.headers);
     } else if (exception instanceof HttpException) {
       status = exception.getStatus();
       code = status === 404 ? 'NOT_FOUND' : status === 400 ? 'INVALID_REQUEST' : 'HTTP_ERROR';

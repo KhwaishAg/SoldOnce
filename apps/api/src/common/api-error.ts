@@ -4,6 +4,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    /** Extra response headers, for example Retry-After. */
+    readonly headers: Record<string, string> = {},
   ) {
     super(message);
   }
