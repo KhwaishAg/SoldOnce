@@ -28,6 +28,10 @@ export interface ReservationView {
   holds: Array<{ sku: string; nodeId: string; quantity: number }>;
 }
 
+/**
+ * The write methods (`createIn`, `releaseIn`) run inside a transaction they are given, so the
+ * idempotency key can commit in the same transaction as the effect.
+ */
 @Injectable()
 export class ReservationService {
   private readonly ttlSeconds = loadConfig().reservationTtlSeconds;
@@ -38,49 +42,43 @@ export class ReservationService {
   ) {}
 
   /** FR-2. Everything is held or nothing is: a failed attempt rolls back to a savepoint and re-plans. */
-  async create(input: CreateReservationInput) {
+  async createIn(client: PoolClient, input: CreateReservationInput) {
     const known = await skusThatExist(
-      this.db.pool,
+      client,
       input.items.map((i) => i.sku),
     );
     const missing = input.items.find((i) => !known.has(i.sku));
     if (missing) throw ApiError.notFound('SKU_NOT_FOUND', `unknown sku ${missing.sku}`);
 
     const id = randomUUID();
-    const expiresAt = await this.db.transaction(async (client) => {
-      for (let attempt = 1; attempt <= MAX_PLAN_ATTEMPTS; attempt++) {
-        await client.query('SAVEPOINT plan');
-        const holds = await this.plan(client, input);
-        if (holds === null) break; // not enough stock anywhere: no point retrying
-        if (await this.inventory.holdAll(client, holds, id)) {
-          const expires = await insertReservation(client, {
-            id,
-            customerId: input.customerId,
-            lat: input.location.lat,
-            lng: input.location.lng,
-            ttlSeconds: this.ttlSeconds,
-          });
-          await insertLines(
-            client,
-            id,
-            holds.map((h) => ({ sku: h.sku, nodeId: h.nodeId, qty: h.qty })),
-          );
-          return expires;
-        }
-        // another request took stock between our read and our update: undo and look again
-        await client.query('ROLLBACK TO SAVEPOINT plan');
+    for (let attempt = 1; attempt <= MAX_PLAN_ATTEMPTS; attempt++) {
+      await client.query('SAVEPOINT plan');
+      const holds = await this.plan(client, input);
+      if (holds === null) break; // not enough stock anywhere: no point retrying
+      if (await this.inventory.holdAll(client, holds, id)) {
+        const expiresAt = await insertReservation(client, {
+          id,
+          customerId: input.customerId,
+          lat: input.location.lat,
+          lng: input.location.lng,
+          ttlSeconds: this.ttlSeconds,
+        });
+        await insertLines(
+          client,
+          id,
+          holds.map((h) => ({ sku: h.sku, nodeId: h.nodeId, qty: h.qty })),
+        );
+        return {
+          reservationId: id,
+          status: 'HELD',
+          expiresAt: expiresAt.toISOString(),
+          items: input.items.map((i) => ({ sku: i.sku, quantity: i.quantity })),
+        };
       }
-      return null;
-    });
-    if (expiresAt === null)
-      throw ApiError.conflict('OUT_OF_STOCK', 'not enough stock for every line');
-
-    return {
-      reservationId: id,
-      status: 'HELD',
-      expiresAt: expiresAt.toISOString(),
-      items: input.items.map((i) => ({ sku: i.sku, quantity: i.quantity })),
-    };
+      // another request took stock between our read and our update: undo and look again
+      await client.query('ROLLBACK TO SAVEPOINT plan');
+    }
+    throw ApiError.conflict('OUT_OF_STOCK', 'not enough stock for every line');
   }
 
   private async plan(client: PoolClient, input: CreateReservationInput): Promise<Hold[] | null> {
@@ -108,23 +106,20 @@ export class ReservationService {
   }
 
   /** Releases a HELD reservation once. The conditional status change is what makes it once. */
-  async release(id: string) {
+  async releaseIn(client: PoolClient, id: string) {
     if (!isUuid(id)) throw ApiError.notFound('RESERVATION_NOT_FOUND', `no reservation ${id}`);
-    await this.db.transaction(async (client) => {
-      if (await claimHeld(client, id, 'RELEASED')) {
-        const lines = await findLines(client, id);
-        await this.inventory.releaseAll(
-          client,
-          lines.map((l) => ({ ...l, referenceId: id })),
-        );
-        return;
-      }
-      const row = await findReservation(client, id);
-      if (!row) throw ApiError.notFound('RESERVATION_NOT_FOUND', `no reservation ${id}`);
-      if (row.status === 'EXPIRED')
-        throw ApiError.conflict('RESERVATION_EXPIRED', 'the reservation has expired');
-      throw ApiError.conflict('RESERVATION_NOT_HELD', `the reservation is ${row.status}, not HELD`);
-    });
-    return { reservationId: id, status: 'RELEASED' };
+    if (await claimHeld(client, id, 'RELEASED')) {
+      const lines = await findLines(client, id);
+      await this.inventory.releaseAll(
+        client,
+        lines.map((l) => ({ ...l, referenceId: id })),
+      );
+      return { reservationId: id, status: 'RELEASED' };
+    }
+    const row = await findReservation(client, id);
+    if (!row) throw ApiError.notFound('RESERVATION_NOT_FOUND', `no reservation ${id}`);
+    if (row.status === 'EXPIRED')
+      throw ApiError.conflict('RESERVATION_EXPIRED', 'the reservation has expired');
+    throw ApiError.conflict('RESERVATION_NOT_HELD', `the reservation is ${row.status}, not HELD`);
   }
 }
