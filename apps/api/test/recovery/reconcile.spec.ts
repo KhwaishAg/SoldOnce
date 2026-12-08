@@ -124,7 +124,8 @@ describe('reconciliation of unknown payments (real PostgreSQL, real mock provide
   }, 30000);
 
   it('charged, then the provider goes away: NEEDS_REVIEW, then confirmed when it is back', async () => {
-    const { orderId } = await unknownCheckout('timeout_after_charge');
+    // The charge lands 300 ms after the timeout, while the provider has stopped answering queries.
+    const { orderId } = await unknownCheckout('late_charge', { lateChargeMs: 300 });
     await pay.setMode('unavailable');
     expect(await waitForSaga(db.client, orderId, ['NEEDS_REVIEW'])).toBe('NEEDS_REVIEW');
     await pay.setMode('success');

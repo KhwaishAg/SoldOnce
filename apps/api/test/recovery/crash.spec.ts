@@ -7,6 +7,7 @@ import { i8Problems, orderInvariantProblems } from '../helpers/orders';
 import { startApiProcess } from '../helpers/process';
 import { onlyOrderId, waitForSaga } from '../helpers/saga';
 import { seedStock, stockInvariantProblems, stockOf } from '../helpers/stock';
+import { SagaWorker } from '../../src/workers/saga-worker';
 
 /**
  * FR-11 and FR-9. For each named crash point, a real API process (R1) is SIGKILLed at that step,
@@ -21,13 +22,11 @@ describe('crash recovery at every crash point (real SIGKILL)', () => {
   beforeAll(async () => {
     db = await startMigratedDb();
     pay = await startMockPayment();
-    r2 = await createApp(db.url, {
-      paymentUrl: pay.url,
-      replicaId: 'R2',
-      recovery: true,
-      leaseSeconds: 5,
-    });
+    // R2's worker is ticked by hand, and only after R1 has died, so it cannot take R1's work early.
+    r2 = await createApp(db.url, { paymentUrl: pay.url, replicaId: 'R2', leaseSeconds: 5 });
   });
+  let ticking: NodeJS.Timeout | undefined;
+  afterEach(() => clearInterval(ticking));
   afterAll(async () => {
     await r2?.close();
     await pay?.stop();
@@ -69,6 +68,8 @@ describe('crash recovery at every crash point (real SIGKILL)', () => {
     if (exit === null) r1.kill();
     expect(exit).not.toBeNull(); // the crash point really killed the process
     await sent;
+    const worker = r2.get(SagaWorker);
+    ticking = setInterval(() => void worker.tick(), 200); // now R2 recovers
     return { key, reservationId, crashedAt: Date.now() };
   }
 
