@@ -9,3 +9,4 @@ coverage/
 docs/*
 !docs/DESIGN.md
 CLAUDE.md
+harness/customers.json
