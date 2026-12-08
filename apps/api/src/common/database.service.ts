@@ -38,18 +38,35 @@ export class DatabaseService implements OnApplicationShutdown {
   async transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
     for (let attempt = 0; ; attempt++) {
       const client = await this.pool.connect();
+      // Set when the connection can no longer be trusted, so release() destroys it instead of
+      // handing it to the next request.
+      let broken: Error | undefined;
+      // A connection can fail while we hold it (database restart, killed backend). Without a
+      // listener that 'error' event would crash the process.
+      const onError = (err: Error) => {
+        broken ??= err;
+        this.logger.error(`database connection failed during a transaction: ${err.message}`);
+      };
+      client.on('error', onError);
       try {
         await client.query('BEGIN');
         const result = await work(client);
         await client.query('COMMIT');
         return result;
       } catch (err) {
-        await client.query('ROLLBACK').catch(() => undefined);
+        try {
+          await client.query('ROLLBACK');
+        } catch (rollbackErr) {
+          broken = rollbackErr as Error;
+        }
         const deadlock = (err as { code?: string }).code === DEADLOCK_DETECTED;
         if (!deadlock || attempt >= MAX_DEADLOCK_RETRIES) throw err;
         this.logger.warn(`deadlock detected, retrying (attempt ${attempt + 1})`);
       } finally {
-        client.release();
+        // A healthy client goes back to the pool without our listener. A broken one keeps it,
+        // because its socket can still report errors after release() has destroyed it.
+        if (!broken) client.off('error', onError);
+        client.release(broken);
       }
     }
   }
