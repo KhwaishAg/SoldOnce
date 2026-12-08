@@ -64,7 +64,7 @@ export function allocate(input: AllocationInput, opts: AllocationOptions): Alloc
 
   let best: Found | null = null;
   let runnerUp: Found | null = null;
-  let size = 0;
+  let size = 1;
   let smallerSizesExhausted = true;
 
   const record = (set: number[], km: number) => {
@@ -113,7 +113,7 @@ export function allocate(input: AllocationInput, opts: AllocationOptions): Alloc
     }
   };
 
-  for (size = 1; size <= n && !cut; size++) {
+  for (; size <= n && !cut; size++) {
     dfs(
       0,
       [],
