@@ -20,6 +20,8 @@ describe('loadConfig', () => {
       reconcileBaseDelayMs: 1000,
       reconcileMaxDelayMs: 30000,
       reconcileMaxAttempts: 8,
+      allocationBudgetMs: 50,
+      allocationMaxCandidates: 64,
       testMode: false,
       crashAt: null,
     });
