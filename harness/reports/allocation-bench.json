@@ -1,0 +1,24 @@
+{
+  "cases": 200,
+  "ok": true,
+  "splitRate": {
+    "perLineGreedy": 0.825,
+    "setCoverGreedy": 0.535,
+    "ours": 0.535,
+    "exhaustive": 0.535
+  },
+  "avgShipments": {
+    "perLineGreedy": 2.245,
+    "setCoverGreedy": 1.585,
+    "ours": 1.585,
+    "exhaustive": 1.585
+  },
+  "ours": {
+    "optimal": 200,
+    "matchedExhaustiveWhenOptimal": 200,
+    "mismatches": [],
+    "maxSearchMs": 4.58,
+    "avgSearchMs": 0.231
+  },
+  "errors": []
+}

@@ -1,0 +1,100 @@
+{
+  "ranAt": "2026-12-08T18:29:44.000Z",
+  "ok": true,
+  "failures": [],
+  "load": {
+    "checkoutsSent": 5000,
+    "distinctKeys": 4767,
+    "durationS": 58.3,
+    "outcomes": {
+      "confirmed201": 720,
+      "accepted202": 50,
+      "declined402": 124,
+      "conflict409": 4106,
+      "other": 0
+    },
+    "clientRetries": 62,
+    "clientGaveUp": 0,
+    "httpRequests": 10761,
+    "checkoutLatencyMs": {
+      "p50": 639,
+      "p95": 2376.1,
+      "p99": 3724.1,
+      "max": 26400
+    },
+    "reservationLatencyMs": {
+      "p50": 403.4,
+      "p95": 579.7,
+      "p99": 671.4,
+      "max": 818.9
+    },
+    "peakInFlight": {
+      "perReplicaPeak": {
+        "api1": 104,
+        "api2": 201
+      },
+      "combinedSampledPeak": 202,
+      "recoveries": {
+        "api1": 0,
+        "api2": 43
+      }
+    }
+  },
+  "chaos": {
+    "killed": "api1",
+    "killedAfterS": 34,
+    "sagaRecoverySteps": 43
+  },
+  "settle": {
+    "reservedZeroAfterLoadStopS": 264.9,
+    "limitS": 360
+  },
+  "expiry": {
+    "expiredHolds": 113,
+    "maxLagS": 1
+  },
+  "replay": {
+    "sampled": 500,
+    "identical": 500,
+    "ordersBefore": 788,
+    "ordersAfter": 788
+  },
+  "invariants": {
+    "ok": true,
+    "settled": true,
+    "results": [
+      "PASS I1",
+      "PASS I2",
+      "PASS I3",
+      "PASS I4",
+      "PASS I5",
+      "PASS I6",
+      "PASS I7",
+      "PASS I8",
+      "PASS I9"
+    ],
+    "totals": {
+      "orders": 788,
+      "confirmed": 652,
+      "declined": 110,
+      "failed": 26,
+      "units_sold": 1061,
+      "units_reserved": 0,
+      "sellable_at_start": 1200,
+      "provider_charged": 652,
+      "provider_refunded": 0,
+      "provider_voided": 26
+    }
+  },
+  "allocation": {
+    "cases": 200,
+    "splitRate": {
+      "perLineGreedy": 0.825,
+      "setCoverGreedy": 0.535,
+      "ours": 0.535,
+      "exhaustive": 0.535
+    },
+    "optimal": 200,
+    "matchedExhaustive": 200
+  }
+}

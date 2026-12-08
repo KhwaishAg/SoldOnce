@@ -1,0 +1,83 @@
+{
+  "checkedAt": "2026-12-08T18:29:43.979Z",
+  "settled": true,
+  "waitedMs": 4,
+  "ok": true,
+  "invariants": [
+    {
+      "id": "I1",
+      "name": "sold + reserved + free = initial, per SKU and node",
+      "ok": true,
+      "violations": 0,
+      "examples": []
+    },
+    {
+      "id": "I2",
+      "name": "nothing negative, and on_hand >= reserved",
+      "ok": true,
+      "violations": 0,
+      "examples": []
+    },
+    {
+      "id": "I3",
+      "name": "no node below safety stock (free >= safety_stock)",
+      "ok": true,
+      "violations": 0,
+      "examples": []
+    },
+    {
+      "id": "I4",
+      "name": "reserved equals the open hold lines (HELD or LOCKED)",
+      "ok": true,
+      "violations": 0,
+      "examples": []
+    },
+    {
+      "id": "I5",
+      "name": "replaying the stock ledger gives the current on_hand, reserved and sold",
+      "ok": true,
+      "violations": 0,
+      "examples": []
+    },
+    {
+      "id": "I6",
+      "name": "a confirmed order has exactly one successful charge (our records and the provider agree)",
+      "ok": true,
+      "violations": 0,
+      "examples": []
+    },
+    {
+      "id": "I7",
+      "name": "allocated quantity equals ordered quantity, and confirmed allocations equal units sold per node",
+      "ok": true,
+      "violations": 0,
+      "examples": []
+    },
+    {
+      "id": "I8",
+      "name": "after settling, every successful unrefunded charge at the provider has a confirmed order",
+      "ok": true,
+      "violations": 0,
+      "examples": []
+    },
+    {
+      "id": "I9",
+      "name": "one idempotency key gives at most one order",
+      "ok": true,
+      "violations": 0,
+      "examples": []
+    }
+  ],
+  "totals": {
+    "orders": 788,
+    "confirmed": 652,
+    "declined": 110,
+    "failed": 26,
+    "units_sold": 1061,
+    "units_reserved": 0,
+    "sellable_at_start": 1200,
+    "provider_charged": 652,
+    "provider_refunded": 0,
+    "provider_voided": 26
+  }
+}
