@@ -35,11 +35,11 @@ checks the database.
 npm run demo
 ```
 
-It takes about 8 minutes and does everything below against the real stack, then writes its
+It takes about 8 to 9 minutes and does everything below against the real stack, then writes its
 reports to [harness/reports/](harness/reports/):
 
-1. Runs 200 allocation cases through the real API and compares the shipments with
-   nearest-node-per-line, set-cover greedy and exhaustive search.
+1. Runs 200 small random allocation cases and 100 "trap" cases through the real API, and
+   compares the shipments with nearest-node-per-line, set-cover greedy and exhaustive search.
 2. Loads the flash-sale data: 205 nodes, 50 SKUs, 1,200 sellable units (fixed seed).
 3. Sends 200 reservations per second for 15 s on their own, then 5,000 cart checkouts from
    200 clients through nginx. About 5% of checkouts are resent with the same key. The provider
@@ -56,22 +56,38 @@ one run on a laptop and will differ on other machines.
 
 | Check | Result |
 |---|---|
-| Oversell | None: 1,061 units sold of 1,200 sellable; I1 to I9 all pass |
-| Replica killed mid-run | `api2` took over 43 sagas; no client was left without an answer |
-| Reserved stock after the load stopped | 0 after 265 s (limit 360 s; abandoned carts expire at 5 min) |
+| Oversell | None: 1,070 units sold of 1,200 sellable; I1 to I9 all pass |
+| Replica killed mid-run | `api2` took over 32 sagas; no client was left without an answer |
+| Reserved stock after the load stopped | 0 after 268 s (limit 360 s; abandoned carts expire at 5 min) |
 | Expiry lag | at most 1 s after `expires_at` (target 5 s) |
-| Replay | 500 of 500 identical responses; order count unchanged |
-| Money | 652 confirmed orders, 652 charges at the provider, 26 voided |
-| Split-shipment rate (200 orders) | nearest node per line 82.5%, ours 53.5%, exhaustive search 53.5% |
-| Allocation search time | average 0.23 ms, maximum 4.6 ms (budget 50 ms) |
-| Checkout latency during the storm | p50 639 ms, p95 2.4 s, p99 3.7 s |
-| Reservation latency at 200/s | p50 403 ms, p95 580 ms (target 200 ms: not met, see limits) |
-| Peak requests in flight | 104 on api1, 201 on api2 |
+| Replay | 500 of 500 identical responses; 788 orders before and after |
+| Money | 653 confirmed orders, 653 charges at the provider, 25 voided, none charged twice |
+| Checkout answers | 720 confirmed (201, counting same-key retries), 47 payment unknown (202), 122 declined (402), 4,111 out of stock (409); no 409 for "still in progress", no 422, no client gave up |
+| Split shipments, 200 random orders | nearest node per line 82.5%, set-cover greedy 53.5%, ours 53.5%, exhaustive search 53.5% |
+| Shipments, 100 trap orders | nearest node per line 2.99, set-cover greedy 2.98, **ours 1.99**, exhaustive 1.99 per order; ours used fewer than set-cover in 99 of 100 |
+| Allocation search time | average 0.24 ms, maximum 5.3 ms (budget 50 ms); matched exhaustive search in all 300 |
+| Checkout latency during the storm | p50 765 ms, p95 2.8 s, p99 3.6 s |
+| Reservation latency at 200/s, alone | p50 724 ms, p95 912 ms (target 200 ms: not met, see limits) |
+| Peak requests in flight | 101 on api1, 139 on api2 |
+
+**Why 1,070 of 1,200 units sold.** Demand was far bigger than stock (5,000 checkouts for 1,200
+units), so 130 unsold units are not lost sales of available stock. The demo measures where they
+were: 123 came back to stock after the load had already stopped, with nobody left to buy them:
+121 from carts abandoned in the reservation scenario (they expire 5 minutes after they were made)
+and 2 from checkouts undone after an unknown payment turned out not to be charged. The other 7
+were already back in stock before the load ended; the demo does not trace them further (most
+likely they were released by declined payments after the last order that wanted those SKUs).
+
+**Where the search beats greedy.** On small random orders, set-cover greedy usually already finds
+the fewest shipments, so both tie with exhaustive search. The trap set is built so that greedy goes
+wrong: a nearby node stocks four of the six lines, greedy takes it first because it covers the
+most units, and then needs two more nodes, while the real optimum is two other nodes that split
+the lines between them. Case 0 is the brief's worked example (W1 + S7 versus W2).
 
 ## Test it
 
 ```bash
-cd apps/api && npm ci && npm test     # 160+ tests; needs Docker (each suite starts its own PostgreSQL)
+cd apps/api && npm ci && npm test     # 170 tests in 24 suites; needs Docker (each suite starts its own PostgreSQL)
 cd harness && npm ci && npm test      # data generator and mock provider
 cd apps/web && npm ci && npm test     # colour contrast of every text/background pair, both themes
 ```
@@ -116,7 +132,7 @@ and the saga worker (reconciliation and crash recovery) run in both, and claim w
 | `apps/api/src` | NestJS API: `inventory`, `reservation`, `idempotency`, `checkout` (saga), `payment`, `allocation` (pure search), `workers`, `observability` |
 | `apps/api/prisma/migrations` | SQL schema; invariants I1 to I3 are CHECK constraints, the stock ledger is append-only |
 | `harness/` | Data generator, mock payment provider, k6 load, chaos, invariant checker, allocation benchmark, demo. It never imports application code. |
-| `apps/web` | Operations dashboard (React): orders and the saga timeline so far |
+| `apps/web` | Operations dashboard (React): Overview, Orders and the saga timeline so far |
 
 ### API
 
@@ -129,6 +145,7 @@ and the saga worker (reconciliation and crash recovery) run in both, and claim w
 | `GET /api/v1/orders/{id}/allocation` | Which nodes ship the order, and why (FR-10) |
 | `GET /api/v1/sagas`, `GET /api/v1/sagas/{orderId}` | Saga list and step history |
 | `GET /api/v1/inventory`, `POST /api/v1/inventory/adjustments` | Stock per SKU and node; operator adjustment |
+| `GET /api/v1/summary`, `GET /api/v1/reports` | Dashboard reads: totals and replica heartbeats (cached 1 s); the harness's last reports |
 | `GET /health`, `/ready`, `/metrics` | Operations (Prometheus format) |
 
 Every `POST` needs an `Idempotency-Key` header; `X-Client-Id` scopes it (default `anonymous`).
@@ -151,8 +168,8 @@ cd apps/web && npm ci && npm run dev         # http://localhost:5173, talks to l
 
 ## Known limits
 
-- **Reservation latency** at 200 requests/s was p95 580 ms against a 200 ms target, on a laptop
-  running other containers too. The likely limit is the 20-connection pool per replica and the
+- **Reservation latency** at 200 requests/s was p95 912 ms in the committed run (580 ms in an
+  earlier one) against a 200 ms target, on a laptop running other containers too. The likely limit is the 20-connection pool per replica and the
   single PostgreSQL; it has not been profiled yet.
 - **One PostgreSQL** is the single source of truth. If it is down, the API fails closed and the
   workers resume when it returns; there is no replica or failover.
@@ -164,8 +181,9 @@ cd apps/web && npm ci && npm run dev         # http://localhost:5173, talks to l
 - **Metrics** counters live in each replica's memory and reset when it restarts; values that must
   be exact (reserved units, open unknown payments) are read from the database at scrape time.
 - **The mock provider** keeps its records in memory; restarting its container forgets them.
-- **The dashboard** has the shell and the Orders screens; Overview, Allocation, Stock,
-  Reservations and the Chaos lab are not built yet.
+- **The dashboard** has the Overview (live stock, order states, unknown payments, replica
+  heartbeats and the last invariant report) and the Orders screens with the saga timeline;
+  Allocation, Stock, Reservations and the Chaos lab are not built yet.
 - **Hot-SKU sharded counters** (Level 3) were not built: there is no measurement yet that shows
   single-row contention is the bottleneck.
 
@@ -175,7 +193,7 @@ cd apps/web && npm ci && npm run dev         # http://localhost:5173, talks to l
    multi-row conditional update) and get p95 under 200 ms.
 2. Measure contention on the hot SKUs with the existing per-SKU conflict counter, then try
    sharded stock counters and keep them only if throughput improves with all invariants holding.
-3. Finish the dashboard: Overview with live replica heartbeats, the allocation comparison, stock
-   and reservations.
+3. Finish the dashboard: the allocation comparison, stock with its ledger, reservations with
+   live countdowns, and the Chaos lab.
 4. A PostgreSQL restart in the chaos suite, and a run with both replicas restarted in turn.
 5. Retention for idempotency records and the ledger, and alerts on `NEEDS_REVIEW`.
