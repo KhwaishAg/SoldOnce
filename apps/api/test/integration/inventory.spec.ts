@@ -1,6 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { startMigratedDb, TestDb } from '../helpers/db';
-import { createApp, http, reserve } from '../helpers/app';
+import { createApp, http, post, reserve } from '../helpers/app';
 import { seedStock, stockInvariantProblems, stockOf } from '../helpers/stock';
 
 describe('inventory endpoints (real PostgreSQL)', () => {
@@ -63,7 +63,7 @@ describe('inventory endpoints (real PostgreSQL)', () => {
   });
 
   describe('POST /inventory/adjustments', () => {
-    const adjust = (body: object) => http(app).post('/api/v1/inventory/adjustments').send(body);
+    const adjust = (body: object) => post(app, '/api/v1/inventory/adjustments').send(body);
 
     it('adds stock: initial and on_hand move together, sold and reserved do not', async () => {
       const res = await adjust({ sku: 'B', nodeId: 'W1', delta: 5 }).expect(201);

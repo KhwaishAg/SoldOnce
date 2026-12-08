@@ -1,6 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { startMigratedDb, TestDb } from '../helpers/db';
-import { createApp, customer, http, reserve } from '../helpers/app';
+import { createApp, customer, http, post, reserve } from '../helpers/app';
 import { seedStock, stockInvariantProblems, stockOf, totalReserved } from '../helpers/stock';
 
 describe('reservations (real PostgreSQL)', () => {
@@ -108,8 +108,7 @@ describe('reservations (real PostgreSQL)', () => {
     ],
     ['not an object', 'hello'],
   ])('rejects invalid input: %s', async (_name, body) => {
-    const res = await http(app)
-      .post('/api/v1/reservations')
+    const res = await post(app, '/api/v1/reservations')
       .send(body as object)
       .expect(400);
     expect(res.body.error.code).toBe('INVALID_REQUEST');
@@ -135,15 +134,15 @@ describe('reservations (real PostgreSQL)', () => {
   it('release returns the stock once, and a second release is 409', async () => {
     const created = await reserve(app, [{ sku: 'A', quantity: 4 }]).expect(201);
     const id = created.body.reservationId;
-    const first = await http(app).post(`/api/v1/reservations/${id}/release`).expect(200);
+    const first = await post(app, `/api/v1/reservations/${id}/release`).expect(200);
     expect(first.body).toEqual({ reservationId: id, status: 'RELEASED' });
     expect(await totalReserved(db.client)).toBe(0);
-    const second = await http(app).post(`/api/v1/reservations/${id}/release`).expect(409);
+    const second = await post(app, `/api/v1/reservations/${id}/release`).expect(409);
     expect(second.body.error.code).toBe('RESERVATION_NOT_HELD');
     expect(await totalReserved(db.client)).toBe(0);
-    await http(app)
-      .post('/api/v1/reservations/00000000-0000-0000-0000-000000000000/release')
-      .expect(404);
+    await post(app, '/api/v1/reservations/00000000-0000-0000-0000-000000000000/release').expect(
+      404,
+    );
   });
 
   it('writes one HOLD ledger row per line, linked to the reservation', async () => {

@@ -1,5 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 
 export interface AppOptions {
@@ -7,6 +8,8 @@ export interface AppOptions {
   ttlSeconds?: number;
   sweeper?: boolean;
   sweepIntervalMs?: number;
+  idempotencyWaitMs?: number;
+  idempotencyLockTimeoutMs?: number;
 }
 
 /**
@@ -22,6 +25,8 @@ export async function createApp(
   process.env.RESERVATION_TTL_SECONDS = String(opts.ttlSeconds ?? 300);
   process.env.SWEEPER_ENABLED = String(opts.sweeper ?? false);
   process.env.SWEEP_INTERVAL_MS = String(opts.sweepIntervalMs ?? 200);
+  process.env.IDEMPOTENCY_WAIT_MS = String(opts.idempotencyWaitMs ?? 10000);
+  process.env.IDEMPOTENCY_LOCK_TIMEOUT_MS = String(opts.idempotencyLockTimeoutMs ?? 10000);
   const { AppModule } = await import('../../src/app.module');
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
   const app = moduleRef.createNestApplication();
@@ -34,10 +39,16 @@ export const http = (app: INestApplication) => request(app.getHttpServer());
 
 export const customer = { lat: 0, lng: 0 };
 
+/** A POST with a fresh Idempotency-Key, which every write needs. */
+export function post(app: INestApplication, path: string, key: string = randomUUID()) {
+  return http(app).post(path).set('Idempotency-Key', key);
+}
+
 export function reserve(
   app: INestApplication,
   items: Array<{ sku: string; quantity: number }>,
   id = 'C-1',
+  key: string = randomUUID(),
 ) {
-  return http(app).post('/api/v1/reservations').send({ customerId: id, location: customer, items });
+  return post(app, '/api/v1/reservations', key).send({ customerId: id, location: customer, items });
 }
