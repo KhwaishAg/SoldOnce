@@ -1,7 +1,18 @@
 import { Injectable } from '@nestjs/common';
 import { PoolClient } from 'pg';
 import { Hold } from '../reservation/planner';
-import { appendLedger, releaseStock, tryHold } from './inventory.repository';
+import { randomUUID } from 'node:crypto';
+import { ApiError } from '../common/api-error';
+import { DatabaseService } from '../common/database.service';
+import { AdjustmentInput, InventoryQuery } from './inventory.dto';
+import {
+  adjustStock,
+  appendLedger,
+  listInventory,
+  releaseStock,
+  stockExists,
+  tryHold,
+} from './inventory.repository';
 
 export interface HeldLine {
   sku: string;
@@ -13,6 +24,42 @@ export interface HeldLine {
 
 @Injectable()
 export class InventoryService {
+  constructor(private readonly db: DatabaseService) {}
+
+  async list(query: InventoryQuery) {
+    const items = await listInventory(this.db.pool, query);
+    return { items, limit: query.limit, offset: query.offset };
+  }
+
+  /** Operator adjustment. The ledger row is written in the same transaction as the stock change. */
+  async adjust(input: AdjustmentInput) {
+    return this.db.transaction(async (client) => {
+      const after = await adjustStock(client, input.sku, input.nodeId, input.delta);
+      if (!after) {
+        if (!(await stockExists(client, input.sku, input.nodeId))) {
+          throw ApiError.notFound(
+            'INVENTORY_NOT_FOUND',
+            `no stock for ${input.sku} at ${input.nodeId}`,
+          );
+        }
+        throw ApiError.conflict(
+          'ADJUSTMENT_REJECTED',
+          'on_hand would drop below reserved plus safety stock',
+        );
+      }
+      await appendLedger(client, [
+        {
+          sku: input.sku,
+          nodeId: input.nodeId,
+          type: 'ADJUST',
+          qty: input.delta,
+          referenceId: `adjustment:${randomUUID()}`,
+        },
+      ]);
+      return { sku: input.sku, nodeId: input.nodeId, delta: input.delta, ...after };
+    });
+  }
+
   /**
    * Takes every hold, in (sku, nodeId) order so two carts can never wait on each other in a
    * circle. Stops at the first failure and returns false; the caller rolls back to its savepoint.
