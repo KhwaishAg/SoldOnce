@@ -9,6 +9,7 @@
     "experimentalDecorators": true,
     "emitDecoratorMetadata": true,
     "skipLibCheck": true,
+    "types": ["node", "jest"],
     "sourceMap": true,
     "incremental": true
   },
