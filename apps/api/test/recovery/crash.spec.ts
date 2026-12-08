@@ -1,7 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { startMigratedDb, TestDb } from '../helpers/db';
-import { appEnv, createApp, post, reserve } from '../helpers/app';
+import { appEnv, createApp, http, post, reserve } from '../helpers/app';
 import { startMockPayment, MockPayment } from '../helpers/payment';
 import { i8Problems, orderInvariantProblems } from '../helpers/orders';
 import { startApiProcess } from '../helpers/process';
@@ -123,6 +123,53 @@ describe('crash recovery at every crash point (real SIGKILL)', () => {
     const charges = await checkSettled(orderId, 'FAILED', crashedAt);
     expect(charges.map((c) => c.status)).toEqual(['VOIDED']);
     expect(await stockOf(db.client, 'A', 'W1')).toMatchObject({ sold: 0, onHand: 10 });
+    const { rows } = await db.client.query(
+      `SELECT count(*)::int AS n FROM stock_ledger WHERE type = 'RELEASE'`,
+    );
+    expect(rows[0].n).toBe(1);
+  }, 60000);
+
+  it('killed DURING_COMPENSATION after a real refund: the other replica finishes, refunded once, released once', async () => {
+    // A charged checkout whose answer was lost (202, payment unknown), made through R2.
+    await pay.setMode('timeout_after_charge');
+    const reservationId = (await reserve(r2, [{ sku: 'A', quantity: 3 }]).expect(201)).body
+      .reservationId;
+    const orderId = (await post(r2, '/api/v1/checkout').send({ reservationId }).expect(202)).body
+      .orderId;
+    // A permanent failure after the charge was decided: compensating, with the payment charged.
+    await db.client.query(
+      `UPDATE sagas SET state = 'COMPENSATING', version = version + 1, lease_owner = NULL,
+         lease_until = NULL, next_run_at = now() WHERE order_id = $1`,
+      [orderId],
+    );
+    await db.client.query(`UPDATE payments SET status = 'CHARGED' WHERE order_id = $1`, [orderId]);
+    await db.client.query(`UPDATE orders SET status = 'COMPENSATING' WHERE id = $1`, [orderId]);
+    await pay.setMode('success');
+
+    // R1's worker claims it, refunds at the provider, and is killed before the release commits.
+    const env = appEnv(db.url, {
+      paymentUrl: pay.url,
+      replicaId: 'R1',
+      leaseSeconds: 2,
+      recovery: true,
+    });
+    const r1 = await startApiProcess({ ...env, CRASH_AT: 'DURING_COMPENSATION' });
+    const exit = await Promise.race([
+      r1.exited,
+      new Promise<null>((r) => setTimeout(() => r(null), 20000)),
+    ]);
+    if (exit === null) r1.kill();
+    expect(exit).not.toBeNull();
+    const crashedAt = Date.now();
+    expect((await pay.charges()).map((c) => c.status)).toEqual(['REFUNDED']); // money went back...
+    expect((await stockOf(db.client, 'A', 'W1')).reserved).toBe(3); // ...but the stock did not yet
+
+    const worker = r2.get(SagaWorker);
+    ticking = setInterval(() => void worker.tick(), 200);
+    const charges = await checkSettled(orderId, 'FAILED', crashedAt);
+    expect(charges.map((c) => [c.status, c.chargeCalls])).toEqual([['REFUNDED', 1]]);
+    expect((await http(r2).get(`/api/v1/orders/${orderId}`)).body.payment.status).toBe('REFUNDED');
+    expect(await stockOf(db.client, 'A', 'W1')).toMatchObject({ sold: 0, reserved: 0, onHand: 10 });
     const { rows } = await db.client.query(
       `SELECT count(*)::int AS n FROM stock_ledger WHERE type = 'RELEASE'`,
     );
