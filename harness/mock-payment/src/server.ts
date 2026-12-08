@@ -89,8 +89,10 @@ export function createMockPaymentServer(opts: ServerOptions): Server {
           return send(res, 400, { error: 'reference and amountMinor are required' });
         }
         const decision = provider.charge(reference, amountMinor);
-        if (decision.kind === 'answer')
-          return send(res, 200, { reference, status: decision.status });
+        if (decision.kind === 'answer') {
+          const answer = () => send(res, 200, { reference, status: decision.status });
+          return provider.delayMs > 0 ? later(provider.delayMs, answer) : answer();
+        }
         if (decision.kind === 'unavailable')
           return send(res, 503, { error: 'provider unavailable' });
         if (decision.chargeAfterMs !== null)
