@@ -4,7 +4,19 @@ import { ApiError } from '../common/api-error';
 import { DatabaseService } from '../common/database.service';
 import { isUuid } from '../reservation/reservation.dto';
 
-/** Read side for orders and sagas: GET /orders/{id}, GET /sagas, GET /sagas/{orderId}. */
+const ORDER_STATES = [
+  'PAYMENT_PENDING',
+  'PAYMENT_UNKNOWN',
+  'PAID',
+  'ALLOCATED',
+  'CONFIRMED',
+  'PAYMENT_DECLINED',
+  'COMPENSATING',
+  'FAILED',
+  'NEEDS_REVIEW',
+];
+
+/** Read side for orders and sagas: GET /orders, GET /orders/{id}, GET /sagas, GET /sagas/{orderId}. */
 @Controller('api/v1')
 export class OrdersController {
   constructor(
@@ -20,11 +32,72 @@ export class OrdersController {
     return why;
   }
 
+  /**
+   * Paged order list for the dashboard (docs/UI.md 6), newest first, with an optional state
+   * filter and the count of orders in every state. Keyset paging: `cursor` is opaque.
+   */
+  @Get('orders')
+  async orders(
+    @Query('status') status?: string,
+    @Query('limit') limit?: string,
+    @Query('cursor') cursor?: string,
+  ) {
+    if (status !== undefined && !ORDER_STATES.includes(status)) {
+      throw ApiError.invalid(`status must be one of ${ORDER_STATES.join(', ')}`);
+    }
+    const n = limit === undefined ? 50 : Number(limit);
+    if (!Number.isInteger(n) || n < 1 || n > 200) throw ApiError.invalid('limit must be 1 to 200');
+    let after: { at: string; id: string } | null = null;
+    if (cursor !== undefined) {
+      const [at, id] = Buffer.from(cursor, 'base64url').toString('utf8').split('|');
+      if (!at || !id || !isUuid(id) || Number.isNaN(Date.parse(at)))
+        throw ApiError.invalid('cursor is not valid');
+      after = { at, id };
+    }
+    const { rows } = await this.db.pool.query(
+      `SELECT o.id, o.status, o.total_minor, o.created_at, o.reservation_id,
+              s.state, s.lease_owner, s.lease_until, s.attempts
+       FROM orders o LEFT JOIN sagas s ON s.order_id = o.id
+       WHERE ($1::text IS NULL OR o.status = $1)
+         AND ($2::timestamptz IS NULL OR (o.created_at, o.id) < ($2::timestamptz, $3::uuid))
+       ORDER BY o.created_at DESC, o.id DESC
+       LIMIT $4`,
+      [status ?? null, after?.at ?? null, after?.id ?? null, n + 1],
+    );
+    const counts = await this.db.pool.query(
+      `SELECT status, count(*)::int AS n FROM orders GROUP BY status`,
+    );
+    const page = rows.slice(0, n);
+    const last = page[page.length - 1];
+    return {
+      items: page.map((r) => ({
+        orderId: r.id,
+        status: r.status,
+        totalMinor: Number(r.total_minor),
+        createdAt: r.created_at,
+        reservationId: r.reservation_id,
+        saga: {
+          state: r.state,
+          leaseOwner: r.lease_owner,
+          leaseUntil: r.lease_until,
+          attempts: r.attempts,
+        },
+      })),
+      counts: Object.fromEntries(counts.rows.map((c) => [c.status, c.n])),
+      nextCursor:
+        rows.length > n && last
+          ? Buffer.from(`${new Date(last.created_at).toISOString()}|${last.id}`).toString(
+              'base64url',
+            )
+          : null,
+    };
+  }
+
   @Get('orders/:id')
   async order(@Param('id') id: string) {
     if (!isUuid(id)) throw ApiError.notFound('ORDER_NOT_FOUND', `no order ${id}`);
     const { rows } = await this.db.pool.query(
-      `SELECT o.id, o.reservation_id, o.status, o.total_minor, p.reference, p.status AS payment_status
+      `SELECT o.id, o.reservation_id, o.status, o.total_minor, o.created_at, p.reference, p.status AS payment_status
        FROM orders o LEFT JOIN payments p ON p.order_id = o.id WHERE o.id = $1`,
       [id],
     );
@@ -43,6 +116,7 @@ export class OrdersController {
       reservationId: o.reservation_id,
       status: o.status,
       totalMinor: Number(o.total_minor),
+      createdAt: o.created_at,
       lines: lines.rows.map((l) => ({ sku: l.sku, quantity: l.qty })),
       payment: { reference: o.reference, status: o.payment_status },
       allocations: allocations.rows.map((a) => ({
