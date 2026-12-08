@@ -33,6 +33,22 @@ export class PaymentClient {
     return res.body.status as QueryOutcome;
   }
 
+  /** Voids an uncharged reference so it can never be charged. Returns the reference's final status. */
+  async void(reference: string): Promise<QueryOutcome> {
+    const res = await this.call('POST', `/charges/${encodeURIComponent(reference)}/void`);
+    if (res?.status !== 200) return 'UNREACHABLE';
+    return res.body.status as QueryOutcome;
+  }
+
+  /** Refunds a charged reference. Idempotent at the provider. */
+  async refund(reference: string): Promise<QueryOutcome> {
+    const res = await this.call('POST', `/charges/${encodeURIComponent(reference)}/refund`);
+    if (!res) return 'UNREACHABLE';
+    if (res.status === 404) return 'NOT_FOUND';
+    if (res.status !== 200) return 'UNREACHABLE';
+    return res.body.status as QueryOutcome;
+  }
+
   private async call(
     method: string,
     path: string,
