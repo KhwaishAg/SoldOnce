@@ -1,4 +1,5 @@
 import { Controller, Get, Param, Query } from '@nestjs/common';
+import { AllocationStore } from '../allocation/allocation.store';
 import { ApiError } from '../common/api-error';
 import { DatabaseService } from '../common/database.service';
 import { isUuid } from '../reservation/reservation.dto';
@@ -6,7 +7,18 @@ import { isUuid } from '../reservation/reservation.dto';
 /** Read side for orders and sagas: GET /orders/{id}, GET /sagas, GET /sagas/{orderId}. */
 @Controller('api/v1')
 export class OrdersController {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly allocation: AllocationStore,
+  ) {}
+
+  /** FR-10: which nodes ship the order, and why the other plans lost. */
+  @Get('orders/:id/allocation')
+  async allocationOf(@Param('id') id: string) {
+    const why = isUuid(id) ? await this.allocation.explanation(id) : null;
+    if (!why) throw ApiError.notFound('ALLOCATION_NOT_FOUND', `no allocation for order ${id}`);
+    return why;
+  }
 
   @Get('orders/:id')
   async order(@Param('id') id: string) {
