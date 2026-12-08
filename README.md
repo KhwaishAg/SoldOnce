@@ -1,35 +1,181 @@
 # SoldOnce
 
-Distributed inventory reservation, checkout and fulfilment allocation engine.
+An inventory reservation, checkout and fulfilment allocation engine for a flash sale: stock in
+5 warehouses and 200 stores, 50 scarce SKUs, two API replicas, and a payment provider that
+sometimes times out. It is built to never oversell, never lose or double-apply money or stock
+(even when a replica is killed with `kill -9` mid-checkout), release abandoned carts on its own,
+and ship each order in the fewest shipments.
 
-## Run
+The design and its reasoning are in [docs/DESIGN.md](docs/DESIGN.md).
+
+## Run it
+
+You need Docker (with Compose) and Node.js 22 or later. No `.env` file is needed.
 
 ```bash
-cp .env.example .env
 docker compose up --build
-curl localhost:8080/health   # repeat: replies alternate between R1 and R2
-curl localhost:8080/ready
 ```
 
-## Seed data
+This starts PostgreSQL 16, runs the migrations, starts the mock payment provider, two API
+replicas (`api1`, `api2`) and nginx in front of them. Everything listens on `127.0.0.1` only.
 
-Migrations run automatically when the stack starts. To load the flash-sale dataset
-(205 nodes, 50 SKUs, 1,200 sellable units) from your machine:
+| Address | What |
+|---|---|
+| http://localhost:8080 | The API, through nginx (round robin over both replicas) |
+| http://localhost:3001, :3002 | Each replica directly (used by the harness for `/metrics`) |
+| http://localhost:4000 | The mock payment provider |
+| localhost:5433 | PostgreSQL (user `soldonce`, password `soldonce-local`) |
+
+Quick check: `curl localhost:8080/health` answers from R1 and R2 in turn; `curl localhost:8080/ready`
+checks the database.
+
+### The whole proof in one command
+
+```bash
+npm run demo
+```
+
+It takes about 8 minutes and does everything below against the real stack, then writes its
+reports to [harness/reports/](harness/reports/):
+
+1. Runs 200 allocation cases through the real API and compares the shipments with
+   nearest-node-per-line, set-cover greedy and exhaustive search.
+2. Loads the flash-sale data: 205 nodes, 50 SKUs, 1,200 sellable units (fixed seed).
+3. Sends 200 reservations per second for 15 s on their own, then 5,000 cart checkouts from
+   200 clients through nginx. About 5% of checkouts are resent with the same key. The provider
+   is in random mode: 80% success, 15% decline, 5% timeout.
+4. Kills `api1` with SIGKILL during the checkout storm.
+5. Waits until reserved stock is 0 and every saga has settled (limit 6 minutes).
+6. Replays 500 random checkout keys with the same body.
+7. Runs the independent invariant checker (I1 to I9) and exits non-zero if anything failed.
+
+### Results of the committed run
+
+From [harness/reports/demo-summary.md](harness/reports/demo-summary.md). These numbers come from
+one run on a laptop and will differ on other machines.
+
+| Check | Result |
+|---|---|
+| Oversell | None: 1,061 units sold of 1,200 sellable; I1 to I9 all pass |
+| Replica killed mid-run | `api2` took over 43 sagas; no client was left without an answer |
+| Reserved stock after the load stopped | 0 after 265 s (limit 360 s; abandoned carts expire at 5 min) |
+| Expiry lag | at most 1 s after `expires_at` (target 5 s) |
+| Replay | 500 of 500 identical responses; order count unchanged |
+| Money | 652 confirmed orders, 652 charges at the provider, 26 voided |
+| Split-shipment rate (200 orders) | nearest node per line 82.5%, ours 53.5%, exhaustive search 53.5% |
+| Allocation search time | average 0.23 ms, maximum 4.6 ms (budget 50 ms) |
+| Checkout latency during the storm | p50 639 ms, p95 2.4 s, p99 3.7 s |
+| Reservation latency at 200/s | p50 403 ms, p95 580 ms (target 200 ms: not met, see limits) |
+| Peak requests in flight | 104 on api1, 201 on api2 |
+
+## Test it
+
+```bash
+cd apps/api && npm ci && npm test     # 160+ tests; needs Docker (each suite starts its own PostgreSQL)
+cd harness && npm ci && npm test      # data generator and mock provider
+cd apps/web && npm ci && npm test     # colour contrast of every text/background pair, both themes
+```
+
+The tests aim at what can go wrong, on real PostgreSQL:
+
+- **Concurrency**: the last-unit race across two app instances, 100 requests for 10 units,
+  overlapping multi-SKU carts, two sweepers on one hold, expiry against checkout, no false
+  out-of-stock under contention. `npm run test:repeat` runs these 20 times in a row.
+- **Money**: decline restores stock, a timeout is never guessed, a reference is charged at most
+  once, late charges are voided, refunds happen before releases.
+- **Recovery**: a real SIGKILL of an API process at each of the six crash points, then another
+  instance finishes the saga; a stale worker cannot write after losing its lease.
+- **Idempotency**: replay, a different body under the same key, 100 concurrent duplicates,
+  hundreds of waiting duplicates without exhausting the connection pool.
+- **Allocation**: the worked examples, 300 random cases against exhaustive search, the budget
+  fallback, split rate against the greedy baseline.
+
+## How it is built
+
+```mermaid
+flowchart LR
+  K[k6 load, harness] --> N[nginx]
+  U[Dashboard apps/web] --> N
+  N --> A1[API replica R1]
+  N --> A2[API replica R2]
+  A1 --> DB[(PostgreSQL 16)]
+  A2 --> DB
+  A1 --> P[Mock payment provider]
+  A2 --> P
+  I[Invariant checker] -. reads .-> DB
+  I -. reads charges .-> P
+  C[Chaos: docker kill -9] -. kills .-> A1
+```
+
+Each replica runs the same code and keeps no state that matters in memory: the expiry sweeper
+and the saga worker (reconciliation and crash recovery) run in both, and claim work with
+`FOR UPDATE SKIP LOCKED` and leases in PostgreSQL.
+
+| Folder | What |
+|---|---|
+| `apps/api/src` | NestJS API: `inventory`, `reservation`, `idempotency`, `checkout` (saga), `payment`, `allocation` (pure search), `workers`, `observability` |
+| `apps/api/prisma/migrations` | SQL schema; invariants I1 to I3 are CHECK constraints, the stock ledger is append-only |
+| `harness/` | Data generator, mock payment provider, k6 load, chaos, invariant checker, allocation benchmark, demo. It never imports application code. |
+| `apps/web` | Operations dashboard (React): orders and the saga timeline so far |
+
+### API
+
+| Method and path | Purpose |
+|---|---|
+| `POST /api/v1/reservations` | Hold a cart for 5 minutes |
+| `GET /api/v1/reservations/{id}`, `POST .../{id}/release` | Read or release a hold |
+| `POST /api/v1/checkout` | Check out a reservation, or cart lines directly |
+| `GET /api/v1/orders`, `GET /api/v1/orders/{id}` | Orders, paged and filtered; one order |
+| `GET /api/v1/orders/{id}/allocation` | Which nodes ship the order, and why (FR-10) |
+| `GET /api/v1/sagas`, `GET /api/v1/sagas/{orderId}` | Saga list and step history |
+| `GET /api/v1/inventory`, `POST /api/v1/inventory/adjustments` | Stock per SKU and node; operator adjustment |
+| `GET /health`, `/ready`, `/metrics` | Operations (Prometheus format) |
+
+Every `POST` needs an `Idempotency-Key` header; `X-Client-Id` scopes it (default `anonymous`).
+Errors look like `{ "error": { "code": "OUT_OF_STOCK", "message": "...", "correlationId": "..." } }`.
+
+### Seed data by hand
 
 ```bash
 cd harness && npm ci
-DATABASE_URL=postgres://soldonce:<password>@localhost:5433/soldonce npm run seed
-npm run seed -- --list                      # worked-example fixtures
+DATABASE_URL=postgres://soldonce:soldonce-local@localhost:5433/soldonce npm run seed
+npm run seed -- --list                       # the worked-example fixtures
 DATABASE_URL=... npm run seed -- --fixture fewest-shipments
 ```
 
-## Test
+### Dashboard
 
 ```bash
-cd apps/api
-npm ci
-npm run lint
-npm test   # needs Docker for Testcontainers
+cd apps/web && npm ci && npm run dev         # http://localhost:5173, talks to localhost:8080
 ```
 
-Work in progress. Known limits and next steps will be added at the end.
+## Known limits
+
+- **Reservation latency** at 200 requests/s was p95 580 ms against a 200 ms target, on a laptop
+  running other containers too. The likely limit is the 20-connection pool per replica and the
+  single PostgreSQL; it has not been profiled yet.
+- **One PostgreSQL** is the single source of truth. If it is down, the API fails closed and the
+  workers resume when it returns; there is no replica or failover.
+- **A long provider outage keeps stock held.** After 8 failed reconciliation tries a payment
+  goes to `NEEDS_REVIEW`; its stock stays held and reconciliation keeps retrying, by design.
+- **No authentication.** `X-Client-Id` is trusted, so anonymous clients share one key space.
+- **Allocation** searches the 64 nearest useful nodes within 50 ms. Bigger cases return the best
+  plan found (or set-cover greedy) marked `optimal: false`.
+- **Metrics** counters live in each replica's memory and reset when it restarts; values that must
+  be exact (reserved units, open unknown payments) are read from the database at scrape time.
+- **The mock provider** keeps its records in memory; restarting its container forgets them.
+- **The dashboard** has the shell and the Orders screens; Overview, Allocation, Stock,
+  Reservations and the Chaos lab are not built yet.
+- **Hot-SKU sharded counters** (Level 3) were not built: there is no measurement yet that shows
+  single-row contention is the bottleneck.
+
+## With another week
+
+1. Profile the reservation path under load (pool size, statement count per hold, a single
+   multi-row conditional update) and get p95 under 200 ms.
+2. Measure contention on the hot SKUs with the existing per-SKU conflict counter, then try
+   sharded stock counters and keep them only if throughput improves with all invariants holding.
+3. Finish the dashboard: Overview with live replica heartbeats, the allocation comparison, stock
+   and reservations.
+4. A PostgreSQL restart in the chaos suite, and a run with both replicas restarted in turn.
+5. Retention for idempotency records and the ledger, and alerts on `NEEDS_REVIEW`.
