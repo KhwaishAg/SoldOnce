@@ -32,32 +32,30 @@ export class InventoryService {
   }
 
   /** Operator adjustment. The ledger row is written in the same transaction as the stock change. */
-  async adjust(input: AdjustmentInput) {
-    return this.db.transaction(async (client) => {
-      const after = await adjustStock(client, input.sku, input.nodeId, input.delta);
-      if (!after) {
-        if (!(await stockExists(client, input.sku, input.nodeId))) {
-          throw ApiError.notFound(
-            'INVENTORY_NOT_FOUND',
-            `no stock for ${input.sku} at ${input.nodeId}`,
-          );
-        }
-        throw ApiError.conflict(
-          'ADJUSTMENT_REJECTED',
-          'on_hand would drop below reserved plus safety stock',
+  async adjustIn(client: PoolClient, input: AdjustmentInput) {
+    const after = await adjustStock(client, input.sku, input.nodeId, input.delta);
+    if (!after) {
+      if (!(await stockExists(client, input.sku, input.nodeId))) {
+        throw ApiError.notFound(
+          'INVENTORY_NOT_FOUND',
+          `no stock for ${input.sku} at ${input.nodeId}`,
         );
       }
-      await appendLedger(client, [
-        {
-          sku: input.sku,
-          nodeId: input.nodeId,
-          type: 'ADJUST',
-          qty: input.delta,
-          referenceId: `adjustment:${randomUUID()}`,
-        },
-      ]);
-      return { sku: input.sku, nodeId: input.nodeId, delta: input.delta, ...after };
-    });
+      throw ApiError.conflict(
+        'ADJUSTMENT_REJECTED',
+        'on_hand would drop below reserved plus safety stock',
+      );
+    }
+    await appendLedger(client, [
+      {
+        sku: input.sku,
+        nodeId: input.nodeId,
+        type: 'ADJUST',
+        qty: input.delta,
+        referenceId: `adjustment:${randomUUID()}`,
+      },
+    ]);
+    return { sku: input.sku, nodeId: input.nodeId, delta: input.delta, ...after };
   }
 
   /**
