@@ -4,6 +4,7 @@ import type { IncomingHttpHeaders } from 'node:http';
 import { PoolClient } from 'pg';
 import { ApiError } from '../common/api-error';
 import { loadConfig } from '../common/config';
+import { crashPoint } from '../common/crash-points';
 import { DatabaseService } from '../common/database.service';
 import { Deferred } from '../idempotency/deferred';
 import { IdempotencyService, IdempotentResult } from '../idempotency/idempotency.service';
@@ -79,7 +80,8 @@ export class CheckoutService {
     await appendStep(client, orderId, 'STARTED', 'PAYMENT_PENDING', this.config.replicaId);
 
     return new Deferred(orderId, async () => {
-      const result = await this.runner.drive(orderId, correlationId);
+      crashPoint('AFTER_SAGA_CREATED');
+      const result = await this.runner.drive(orderId, { correlationId });
       if (result) return result;
       // The saga stopped without a response point: answer 202 and let the order endpoint tell the rest.
       const order = await loadOrder(this.db.pool, orderId);
