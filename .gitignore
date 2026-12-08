@@ -8,3 +8,4 @@ coverage/
 # Specs and assessment papers stay local; only the design document is shared
 docs/*
 !docs/DESIGN.md
+CLAUDE.md
