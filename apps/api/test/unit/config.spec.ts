@@ -13,7 +13,15 @@ describe('loadConfig', () => {
       idempotencyLockTimeoutMs: 10000,
       paymentUrl: 'http://mock-payment:4000',
       paymentTimeoutMs: 2000,
-      sagaLeaseSeconds: 30,
+      sagaLeaseSeconds: 20,
+      recoveryEnabled: true,
+      recoveryIntervalMs: 1000,
+      reconcileGraceSeconds: 15,
+      reconcileBaseDelayMs: 1000,
+      reconcileMaxDelayMs: 30000,
+      reconcileMaxAttempts: 8,
+      testMode: false,
+      crashAt: null,
     });
   });
 
@@ -51,5 +59,14 @@ describe('loadConfig', () => {
       paymentTimeoutMs: 500,
       sagaLeaseSeconds: 5,
     });
+  });
+
+  it('reads recovery settings and crash points', () => {
+    const cfg = loadConfig({
+      RECOVERY_ENABLED: 'false',
+      TEST_MODE: 'true',
+      CRASH_AT: 'AFTER_PAID',
+    });
+    expect(cfg).toMatchObject({ recoveryEnabled: false, testMode: true, crashAt: 'AFTER_PAID' });
   });
 });

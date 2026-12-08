@@ -18,6 +18,20 @@ export interface AppConfig {
   paymentTimeoutMs: number;
   /** How long a replica owns a saga it is driving before another may take it over. */
   sagaLeaseSeconds: number;
+  /** The saga worker: reconciles unknown payments and resumes sagas whose lease expired. */
+  recoveryEnabled: boolean;
+  recoveryIntervalMs: number;
+  /** How long a reference may be NOT_FOUND at the provider before we void it. */
+  reconcileGraceSeconds: number;
+  /** Retry backoff for reconciliation: base * 2^attempt, capped. */
+  reconcileBaseDelayMs: number;
+  reconcileMaxDelayMs: number;
+  /** Failed attempts to reach the provider before an unknown payment goes to NEEDS_REVIEW. */
+  reconcileMaxAttempts: number;
+  /** Enables test-only features: crash points. */
+  testMode: boolean;
+  /** FR-11: the named saga step at which to SIGKILL this process (test mode only). */
+  crashAt: string | null;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -32,6 +46,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     idempotencyLockTimeoutMs: Number(env.IDEMPOTENCY_LOCK_TIMEOUT_MS ?? 10000),
     paymentUrl: env.PAYMENT_URL ?? 'http://mock-payment:4000',
     paymentTimeoutMs: Number(env.PAYMENT_TIMEOUT_MS ?? 2000),
-    sagaLeaseSeconds: Number(env.SAGA_LEASE_SECONDS ?? 30),
+    sagaLeaseSeconds: Number(env.SAGA_LEASE_SECONDS ?? 20),
+    recoveryEnabled: (env.RECOVERY_ENABLED ?? 'true') !== 'false',
+    recoveryIntervalMs: Number(env.RECOVERY_INTERVAL_MS ?? 1000),
+    reconcileGraceSeconds: Number(env.RECONCILE_GRACE_SECONDS ?? 15),
+    reconcileBaseDelayMs: Number(env.RECONCILE_BASE_DELAY_MS ?? 1000),
+    reconcileMaxDelayMs: Number(env.RECONCILE_MAX_DELAY_MS ?? 30000),
+    reconcileMaxAttempts: Number(env.RECONCILE_MAX_ATTEMPTS ?? 8),
+    testMode: env.TEST_MODE === 'true',
+    crashAt: env.CRASH_AT || null,
   };
 }
