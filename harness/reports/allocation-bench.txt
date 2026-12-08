@@ -1,6 +1,15 @@
-Allocation benchmark: 200 orders, each checked out through the real API (PASS)
+Allocation benchmark, small random cases: 200 orders, each checked out through the real API (PASS)
   split-shipment rate   per-line greedy 82.5%   set-cover greedy 53.5%   ours 53.5%   exhaustive 53.5%
   average shipments     per-line greedy 2.245   set-cover greedy 1.585   ours 1.585   exhaustive 1.585
+  ours used fewer shipments than per-line greedy in 113 orders and than set-cover greedy in 0; more than either in 0
   ours proved optimal in 200 cases; matched exhaustive search in 200 of them
-  search time: avg 0.231 ms, max 4.58 ms (budget 50 ms)
+  search time: avg 0.237 ms, max 5.316 ms (budget 50 ms)
+  errors: 0
+
+Allocation benchmark, trap cases where greedy set cover goes wrong: 100 orders, each checked out through the real API (PASS)
+  split-shipment rate   per-line greedy 100.0%   set-cover greedy 99.0%   ours 99.0%   exhaustive 99.0%
+  average shipments     per-line greedy 2.99   set-cover greedy 2.98   ours 1.99   exhaustive 1.99
+  ours used fewer shipments than per-line greedy in 100 orders and than set-cover greedy in 99; more than either in 0
+  ours proved optimal in 100 cases; matched exhaustive search in 100 of them
+  search time: avg 0.304 ms, max 1.242 ms (budget 50 ms)
   errors: 0
