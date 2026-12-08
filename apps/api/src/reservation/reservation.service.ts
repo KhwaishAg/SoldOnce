@@ -4,10 +4,10 @@ import { PoolClient } from 'pg';
 import { ApiError } from '../common/api-error';
 import { loadConfig } from '../common/config';
 import { DatabaseService } from '../common/database.service';
-import { findCandidates } from '../inventory/inventory.repository';
+import { findCandidates, lockCandidates } from '../inventory/inventory.repository';
 import { InventoryService } from '../inventory/inventory.service';
 import { CreateReservationInput, isUuid } from './reservation.dto';
-import { Hold, planHolds } from './planner';
+import { planHolds } from './planner';
 import {
   claimHeld,
   findLines,
@@ -17,7 +17,8 @@ import {
   skusThatExist,
 } from './reservation.repository';
 
-const MAX_PLAN_ATTEMPTS = 3;
+/** Optimistic attempts before the final, locked one. */
+const OPTIMISTIC_ATTEMPTS = 3;
 
 export interface ReservationView {
   reservationId: string;
@@ -41,7 +42,10 @@ export class ReservationService {
     private readonly inventory: InventoryService,
   ) {}
 
-  /** FR-2. Everything is held or nothing is: a failed attempt rolls back to a savepoint and re-plans. */
+  /**
+   * FR-2. Everything is held or nothing is: a failed attempt rolls back to a savepoint and
+   * re-plans. After three lost races the last attempt locks the stock rows first.
+   */
   async createIn(client: PoolClient, input: CreateReservationInput) {
     const known = await skusThatExist(
       client,
@@ -51,10 +55,17 @@ export class ReservationService {
     if (missing) throw ApiError.notFound('SKU_NOT_FOUND', `unknown sku ${missing.sku}`);
 
     const id = randomUUID();
-    for (let attempt = 1; attempt <= MAX_PLAN_ATTEMPTS; attempt++) {
+    const skus = input.items.map((i) => i.sku);
+    for (let attempt = 1; attempt <= OPTIMISTIC_ATTEMPTS + 1; attempt++) {
+      const final = attempt > OPTIMISTIC_ATTEMPTS;
       await client.query('SAVEPOINT plan');
-      const holds = await this.plan(client, input);
-      if (holds === null) break; // not enough stock anywhere: no point retrying
+      // Optimistic attempts plan from an unlocked read. The final one locks the rows first, so
+      // its plan cannot lose a race: if it finds no plan, the stock really is gone.
+      const candidates = final
+        ? await lockCandidates(client, skus)
+        : await findCandidates(client, skus);
+      const holds = planHolds(input.items, input.location, candidates);
+      if (holds === null) break;
       if (await this.inventory.holdAll(client, holds, id)) {
         const expiresAt = await insertReservation(client, {
           id,
@@ -75,18 +86,11 @@ export class ReservationService {
           items: input.items.map((i) => ({ sku: i.sku, quantity: i.quantity })),
         };
       }
+      if (final) throw new Error('a hold failed on rows this transaction had locked');
       // another request took stock between our read and our update: undo and look again
       await client.query('ROLLBACK TO SAVEPOINT plan');
     }
     throw ApiError.conflict('OUT_OF_STOCK', 'not enough stock for every line');
-  }
-
-  private async plan(client: PoolClient, input: CreateReservationInput): Promise<Hold[] | null> {
-    const candidates = await findCandidates(
-      client,
-      input.items.map((i) => i.sku),
-    );
-    return planHolds(input.items, input.location, candidates);
   }
 
   async get(id: string): Promise<ReservationView> {
