@@ -46,10 +46,10 @@ export async function loadData(client: Client, data: Loadable, label: string): P
     );
     await client.query(
       `INSERT INTO stock_ledger (sku, node_id, type, qty, reference_id)
-       SELECT sku, node_id, 'SEED', qty, $5
+       SELECT sku, node_id, 'SEED', qty, $4
        FROM unnest($1::text[], $2::text[], $3::int[]) AS t(sku, node_id, qty)
        WHERE qty > 0`,
-      [skus, nodeIds, initial, safety, `seed:${label}`],
+      [skus, nodeIds, initial, `seed:${label}`],
     );
     await client.query('COMMIT');
   } catch (err) {
