@@ -1,4 +1,4 @@
-import { allocate, AllocationInput, AllocationResult } from '../../src/allocation/allocate';
+import { allocate, AllocationInput } from '../../src/allocation/allocate';
 import { exhaustiveSearch, perLineGreedy, setCoverGreedy } from '../../src/allocation/baselines';
 
 const KM_PER_DEGREE = (2 * Math.PI * 6371) / 360;
