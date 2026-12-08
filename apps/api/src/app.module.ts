@@ -3,13 +3,21 @@ import { APP_FILTER } from '@nestjs/core';
 import { ApiExceptionFilter } from './common/api-exception.filter';
 import { CorrelationMiddleware } from './common/correlation.middleware';
 import { DatabaseModule } from './common/database.module';
+import { IdempotencyModule } from './idempotency/idempotency.module';
 import { InventoryModule } from './inventory/inventory.module';
 import { ObservabilityModule } from './observability/observability.module';
 import { ReservationModule } from './reservation/reservation.module';
 import { WorkersModule } from './workers/workers.module';
 
 @Module({
-  imports: [DatabaseModule, ObservabilityModule, InventoryModule, ReservationModule, WorkersModule],
+  imports: [
+    DatabaseModule,
+    IdempotencyModule,
+    ObservabilityModule,
+    InventoryModule,
+    ReservationModule,
+    WorkersModule,
+  ],
   providers: [{ provide: APP_FILTER, useClass: ApiExceptionFilter }],
 })
 export class AppModule implements NestModule {
