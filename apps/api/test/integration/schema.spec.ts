@@ -75,6 +75,14 @@ describe('schema (real PostgreSQL, migrated from empty)', () => {
     }
   });
 
+  it('indexes the lookups the saga does on every response point', async () => {
+    const { rows } = await db.client.query(
+      `SELECT indexdef FROM pg_indexes WHERE tablename = 'idempotency_records'`,
+    );
+    const defs = rows.map((r) => r.indexdef as string);
+    expect(defs.some((d) => d.includes('(route, resource_id)'))).toBe(true);
+  });
+
   describe('inventory constraints (I1 to I3)', () => {
     const insert = (
       initial: number,

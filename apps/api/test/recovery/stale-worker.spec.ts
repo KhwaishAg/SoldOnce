@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
 import { startMigratedDb, TestDb } from '../helpers/db';
 import { createApp, post, reserve } from '../helpers/app';
@@ -48,11 +49,18 @@ describe('a stale worker cannot write (real PostgreSQL)', () => {
     const reservationId = (await reserve(slow, [{ sku: 'A', quantity: 2 }]).expect(201)).body
       .reservationId;
 
-    const res = await post(slow, '/api/v1/checkout').send({ reservationId });
-    // By the time the slow replica hears back, the worker has already taken over and confirmed.
-    expect(res.status).toBe(202);
+    const key = randomUUID();
+    const res = await post(slow, '/api/v1/checkout', key).send({ reservationId });
+    // The slow replica lost its lease, so it answers with whatever response is stored under the
+    // key: the worker's 201 if the worker got there first, else the 202 the replica stored itself.
+    expect([201, 202]).toContain(res.status);
     const orderId = res.body.orderId;
     expect(await waitForSaga(db.client, orderId, ['CONFIRMED', 'FAILED'])).toBe('CONFIRMED');
+
+    // A replay returns exactly what the first answer was, whichever it was.
+    const replay = await post(worker, '/api/v1/checkout', key).send({ reservationId });
+    expect(replay.status).toBe(res.status);
+    expect(replay.body).toEqual(res.body);
 
     const { rows } = await db.client.query(
       `SELECT from_state, to_state, replica FROM saga_steps WHERE order_id = $1 AND from_state IS DISTINCT FROM to_state ORDER BY id`,
