@@ -93,3 +93,22 @@ export async function completeByResource(
     [route, resourceId, code, JSON.stringify(body)],
   );
 }
+
+/** The stored response of a long request, found by the resource it created. */
+export async function findByResource(
+  q: Queryable,
+  route: string,
+  resourceId: string,
+): Promise<{ status: string; responseCode: number | null; responseBody: unknown } | null> {
+  const { rows } = await q.query(
+    `SELECT status, response_code, response_body FROM idempotency_records
+     WHERE route = $1 AND resource_id = $2`,
+    [route, resourceId],
+  );
+  if (rows.length === 0) return null;
+  return {
+    status: rows[0].status,
+    responseCode: rows[0].response_code,
+    responseBody: rows[0].response_body,
+  };
+}
