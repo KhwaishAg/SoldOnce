@@ -22,6 +22,7 @@ describe('loadConfig', () => {
       reconcileMaxAttempts: 8,
       allocationBudgetMs: 50,
       allocationMaxCandidates: 64,
+      reportsDir: '../../harness/reports',
       testMode: false,
       crashAt: null,
     });

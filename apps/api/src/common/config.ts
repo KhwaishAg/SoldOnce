@@ -31,6 +31,8 @@ export interface AppConfig {
   reconcileMaxDelayMs: number;
   /** Failed attempts to reach the provider before an unknown payment goes to NEEDS_REVIEW. */
   reconcileMaxAttempts: number;
+  /** Where the harness writes its reports; the dashboard shows the latest ones. */
+  reportsDir: string;
   /** Enables test-only features: crash points. */
   testMode: boolean;
   /** FR-11: the named saga step at which to SIGKILL this process (test mode only). */
@@ -58,6 +60,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     reconcileMaxAttempts: Number(env.RECONCILE_MAX_ATTEMPTS ?? 8),
     allocationBudgetMs: Number(env.ALLOCATION_BUDGET_MS ?? 50),
     allocationMaxCandidates: Number(env.ALLOCATION_MAX_CANDIDATES ?? 64),
+    reportsDir: env.REPORTS_DIR ?? '../../harness/reports',
     testMode: env.TEST_MODE === 'true',
     crashAt: env.CRASH_AT || null,
   };
