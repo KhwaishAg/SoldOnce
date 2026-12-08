@@ -13,6 +13,34 @@ export interface AppOptions {
   paymentUrl?: string;
   paymentTimeoutMs?: number;
   leaseSeconds?: number;
+  /** The saga worker (reconciliation and crash recovery). Off by default in tests. */
+  recovery?: boolean;
+  recoveryIntervalMs?: number;
+  reconcileGraceSeconds?: number;
+  reconcileMaxAttempts?: number;
+}
+
+/** Environment for an API instance, in-process or as a child process. */
+export function appEnv(databaseUrl: string, opts: AppOptions = {}): Record<string, string> {
+  return {
+    DATABASE_URL: databaseUrl,
+    REPLICA_ID: opts.replicaId ?? 'R1',
+    RESERVATION_TTL_SECONDS: String(opts.ttlSeconds ?? 300),
+    SWEEPER_ENABLED: String(opts.sweeper ?? false),
+    SWEEP_INTERVAL_MS: String(opts.sweepIntervalMs ?? 200),
+    IDEMPOTENCY_WAIT_MS: String(opts.idempotencyWaitMs ?? 10000),
+    IDEMPOTENCY_LOCK_TIMEOUT_MS: String(opts.idempotencyLockTimeoutMs ?? 10000),
+    PAYMENT_URL: opts.paymentUrl ?? 'http://127.0.0.1:9',
+    PAYMENT_TIMEOUT_MS: String(opts.paymentTimeoutMs ?? 800),
+    SAGA_LEASE_SECONDS: String(opts.leaseSeconds ?? 30),
+    RECOVERY_ENABLED: String(opts.recovery ?? false),
+    RECOVERY_INTERVAL_MS: String(opts.recoveryIntervalMs ?? 200),
+    RECONCILE_GRACE_SECONDS: String(opts.reconcileGraceSeconds ?? 1),
+    RECONCILE_BASE_DELAY_MS: '100',
+    RECONCILE_MAX_DELAY_MS: '500',
+    RECONCILE_MAX_ATTEMPTS: String(opts.reconcileMaxAttempts ?? 3),
+    TEST_MODE: 'true',
+  };
 }
 
 /**
@@ -23,16 +51,8 @@ export async function createApp(
   databaseUrl: string,
   opts: AppOptions = {},
 ): Promise<INestApplication> {
-  process.env.DATABASE_URL = databaseUrl;
-  process.env.REPLICA_ID = opts.replicaId ?? 'R1';
-  process.env.RESERVATION_TTL_SECONDS = String(opts.ttlSeconds ?? 300);
-  process.env.SWEEPER_ENABLED = String(opts.sweeper ?? false);
-  process.env.SWEEP_INTERVAL_MS = String(opts.sweepIntervalMs ?? 200);
-  process.env.IDEMPOTENCY_WAIT_MS = String(opts.idempotencyWaitMs ?? 10000);
-  process.env.IDEMPOTENCY_LOCK_TIMEOUT_MS = String(opts.idempotencyLockTimeoutMs ?? 10000);
-  process.env.PAYMENT_URL = opts.paymentUrl ?? 'http://127.0.0.1:9';
-  process.env.PAYMENT_TIMEOUT_MS = String(opts.paymentTimeoutMs ?? 800);
-  process.env.SAGA_LEASE_SECONDS = String(opts.leaseSeconds ?? 30);
+  Object.assign(process.env, appEnv(databaseUrl, opts));
+  delete process.env.CRASH_AT; // crash points only ever run in a child process
   const { AppModule } = await import('../../src/app.module');
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
   const app = moduleRef.createNestApplication();

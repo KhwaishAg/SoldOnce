@@ -45,3 +45,25 @@ export async function orderInvariantProblems(
   }
   return problems;
 }
+
+/**
+ * I8, checked only once the system is settled: every successful, unrefunded charge at the
+ * provider belongs to a confirmed order. Uses the provider's own records, not ours.
+ */
+export async function i8Problems(client: Client, charges: MockCharge[]): Promise<string[]> {
+  const problems: string[] = [];
+  const unsettled = await client.query(
+    `SELECT count(*)::int AS n FROM sagas WHERE state NOT IN ('CONFIRMED', 'PAYMENT_DECLINED', 'FAILED')`,
+  );
+  if (unsettled.rows[0].n > 0) return [`not settled: ${unsettled.rows[0].n} sagas still running`];
+  for (const c of charges.filter((x) => x.status === 'CHARGED')) {
+    const { rows } = await client.query(
+      `SELECT o.status FROM payments p JOIN orders o ON o.id = p.order_id WHERE p.reference = $1`,
+      [c.reference],
+    );
+    if (rows[0]?.status !== 'CONFIRMED') {
+      problems.push(`I8: charge ${c.reference} has order status ${rows[0]?.status ?? 'none'}`);
+    }
+  }
+  return problems;
+}
