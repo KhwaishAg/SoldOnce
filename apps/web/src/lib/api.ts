@@ -125,6 +125,7 @@ export interface Reports {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   demo: { writtenAt: string; content: any } | null;
   allocation: { writtenAt: string; content: { random: BenchSet; trap: BenchSet } } | null;
+  hotSku?: { writtenAt: string; content: HotSkuReport } | null;
 }
 
 export interface PlanNode {
@@ -231,4 +232,13 @@ export async function postJson<T>(path: string, body?: unknown): Promise<T> {
     );
   }
   return json as T;
+}
+
+export interface HotSkuReport {
+  summary: {
+    off: { requestsPerSecond: number; p95Ms: number; conflicts: number };
+    on: { requestsPerSecond: number; p95Ms: number; conflicts: number };
+  };
+  throughputGainPct: number;
+  correct: boolean;
 }

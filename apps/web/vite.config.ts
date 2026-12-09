@@ -9,6 +9,14 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     port: 5173,
-    proxy: { '/api': api, '/metrics': api },
+    proxy: {
+      '/api': api,
+      '/metrics': api,
+      // The mock payment provider's test-mode controls, for the Chaos lab's mode switch.
+      '/provider': {
+        target: process.env.PROVIDER_URL ?? 'http://localhost:4000',
+        rewrite: (p) => p.replace(/^\/provider/, ''),
+      },
+    },
   },
 });
