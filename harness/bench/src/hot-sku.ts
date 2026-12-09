@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Client } from 'pg';
-import { compose } from '../../chaos/docker';
+import { compose, databaseUrl } from '../../chaos/docker';
 import { loadData } from '../../data-generator/src/load';
 import { InventoryRow, NodeRow } from '../../data-generator/src/types';
 
@@ -214,8 +214,7 @@ export async function runHotSkuBench(databaseUrl: string, reportsDir: string) {
 }
 
 if (require.main === module) {
-  const url =
-    process.env.DATABASE_URL ?? 'postgres://soldonce:soldonce-local@localhost:5433/soldonce';
+  const url = process.env.DATABASE_URL ?? databaseUrl();
   runHotSkuBench(url, path.join(__dirname, '..', '..', 'reports'))
     .then((r) => {
       process.env.HOT_SKU_QUEUE = 'false';
