@@ -1,9 +1,12 @@
 import { Route, Routes } from 'react-router';
 import { Allocation } from '../pages/Allocation';
+import { ChaosLab } from '../pages/ChaosLab';
 import { OrderDetail } from '../pages/OrderDetail';
 import { Orders } from '../pages/Orders';
 import { Overview } from '../pages/Overview';
 import { Placeholder } from '../pages/Placeholder';
+import { Reservations } from '../pages/Reservations';
+import { Stock } from '../pages/Stock';
 import { Shell } from './Shell';
 
 export function App() {
@@ -14,28 +17,9 @@ export function App() {
         <Route path="/orders" element={<Orders />} />
         <Route path="/orders/:id" element={<OrderDetail />} />
         <Route path="/allocation" element={<Allocation />} />
-        <Route
-          path="/stock"
-          element={
-            <Placeholder title="Stock" step={5} sub="Every SKU at every node, with its ledger." />
-          }
-        />
-        <Route
-          path="/reservations"
-          element={
-            <Placeholder title="Reservations" step={5} sub="Open holds with live countdowns." />
-          }
-        />
-        <Route
-          path="/chaos"
-          element={
-            <Placeholder
-              title="Chaos lab"
-              step={6}
-              sub="Payment modes, harness commands and their results."
-            />
-          }
-        />
+        <Route path="/stock" element={<Stock />} />
+        <Route path="/reservations" element={<Reservations />} />
+        <Route path="/chaos" element={<ChaosLab />} />
         <Route
           path="*"
           element={
