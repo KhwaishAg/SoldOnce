@@ -121,6 +121,7 @@ averaged 1.99 shipments per order against 2.98 for set-cover greedy, fewer in 99
 ```bash
 cd apps/api && npm ci && npm test     # 170 tests in 24 suites; needs Docker (each suite starts its own PostgreSQL)
 cd harness && npm ci && npm test      # data generator and mock provider
+cd apps/web && npm ci && npm test     # colour contrast of every text/background pair, both themes
 ```
 
 The tests aim at what can go wrong, on real PostgreSQL:
@@ -142,6 +143,7 @@ The tests aim at what can go wrong, on real PostgreSQL:
 ```mermaid
 flowchart LR
   K[k6 load, harness] --> N[nginx]
+  U[Dashboard apps/web] --> N
   N --> A1[API replica R1]
   N --> A2[API replica R2]
   A1 --> DB[(PostgreSQL 16)]
@@ -162,6 +164,7 @@ and the saga worker (reconciliation and crash recovery) run in both, and claim w
 | `apps/api/src` | NestJS API: `inventory`, `reservation`, `idempotency`, `checkout` (saga), `payment`, `allocation` (pure search), `workers`, `observability` |
 | `apps/api/prisma/migrations` | SQL schema; invariants I1 to I3 are CHECK constraints, the stock ledger is append-only |
 | `harness/` | Data generator, mock payment provider, k6 load, chaos, invariant checker, allocation benchmark, demo. It never imports application code. |
+| `apps/web` | Operations dashboard (React). It only reads through the API, writes only through the same idempotent endpoints as any client, and never controls processes |
 
 ### API
 
@@ -188,6 +191,27 @@ DATABASE_URL=postgres://soldonce:soldonce-local@localhost:5433/soldonce npm run 
 npm run seed -- --list                       # the worked-example fixtures
 DATABASE_URL=... npm run seed -- --fixture fewest-shipments
 ```
+
+## Dashboard
+
+```bash
+cd apps/web && npm ci && npm run dev         # http://localhost:5173, talks to the stack on :8080
+```
+
+An operator console for watching the system, with the stack running:
+
+| Screen | What it shows |
+|---|---|
+| Overview | All stock as one bar (sold, held, sellable, safety), orders by state, unknown payments, each replica's heartbeat, and the last invariant check |
+| Orders | Every order with state filters; each order's saga timeline, including a "recovered R1 to R2" marker after a crash, its lease, payment and allocation |
+| Allocation | The plan drawn on a map: the nearest-per-line plan collapses into the chosen one; reasons for every rejected plan; the benchmark comparison |
+| Stock | Every SKU at every node, its append-only ledger, and operator adjustments |
+| Reservations | Holds with live countdowns on the database clock, and release |
+| Chaos lab | The provider's mode, the commands to run (kill a replica, the demo, the invariant check), the last run's results and live activity |
+
+To watch it work, open it and run `npm run demo` in another terminal: orders stream in, `api1`
+is killed about 50 s in, the Overview shows it stop responding, and saga timelines show the
+takeover. Light, dark and system themes; it respects reduced motion.
 
 ## Known limits
 
