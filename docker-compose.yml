@@ -81,6 +81,10 @@ services:
       mock-payment:
         condition: service_started
 
+  # The operations dashboard, built into static files.
+  web:
+    build: ./apps/web
+
   nginx:
     image: nginx:1.27-alpine
     ports:
@@ -90,6 +94,7 @@ services:
     depends_on:
       - api1
       - api2
+      - web
 
   # k6 load generator. Not started by `docker compose up`; the demo runs it with
   # `docker compose --profile load run --rm k6 run /scripts/k6/checkout.js`.
