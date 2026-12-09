@@ -4,120 +4,78 @@ Khwaish Agarwala. Problem P1, omnichannel inventory reservation and allocation.
 
 ## 1. The hard core
 
-These are the four problems that decide whether the system is correct. Everything else is plumbing.
-
-1. **No oversell across two replicas, without one global lock.** Two shoppers on two replicas can try to take the last unit in the same millisecond. I never read stock and then write it. Every stock change is one conditional `UPDATE ... WHERE on_hand - reserved - safety_stock >= q`. PostgreSQL locks only that one (sku, node) row, so the second request sees zero rows changed and gets `409 OUT_OF_STOCK`. Different SKUs and different nodes never wait for each other.
-2. **A payment timeout is neither success nor failure.** I store it as its own state, `PAYMENT_UNKNOWN`. The stock stays held. A reconciler asks the provider "what happened to reference X?" and only then continues or undoes. I never guess.
-3. **Allocation is a set-cover problem.** Picking the nearest node for each line splits orders. I search plans of 1 node, then 2, and so on, with branch and bound on distance, inside a 50 ms budget. If the budget runs out I return the best valid plan found and mark it `optimal: false`.
-4. **Recovery after `kill -9`.** All saga state lives in PostgreSQL, never in memory. Each saga has a lease. Any replica's recovery worker claims sagas whose lease has expired and resumes them from the stored state.
+1. **No oversell across two replicas, without a global lock.** I never read stock and then write it. Every change is one conditional `UPDATE ... WHERE on_hand - reserved - safety_stock >= q`, which locks only that (sku, node) row; a loser sees zero rows changed and gets `409`.
+2. **A payment timeout is neither success nor failure.** It is its own state, `PAYMENT_UNKNOWN`. Stock stays held until the provider is asked what happened to that reference. I never guess.
+3. **Allocation is set cover.** Nearest-node-per-line splits orders. I search plans of 1 node, then 2, with branch and bound on distance, inside a 50 ms budget.
+4. **Recovery after `kill -9`.** All saga state is in PostgreSQL with a lease. Any replica's worker claims an expired lease and resumes from the stored state.
 
 ## 2. Components
 
 ```mermaid
 flowchart TD
-  C[Clients / load harness / dashboard] --> N[nginx round robin]
+  C[Load harness / dashboard] --> N[nginx]
   N --> A[API replica R1]
   N --> B[API replica R2]
-  subgraph Replica [each replica: same code]
-    M[reservation, checkout, idempotency, inventory, allocation, payment client]
-    W[workers: expiry sweeper, reconciler, saga recovery]
-  end
   A --> DB[(PostgreSQL 16)]
   B --> DB
-  A --> P[Mock payment service]
+  A --> P[Mock payment]
   B --> P
   H[harness: invariant checker] -. reads .-> DB
   H -. reads charges .-> P
   X[harness: chaos] -. docker kill .-> A
 ```
 
-Replicas are stateless. PostgreSQL is the only source of truth. The payment mock runs in its own container, so killing a replica does not erase what was charged. The `harness/` folder never imports application code.
+Replicas are stateless and identical. Each runs two workers: the expiry sweeper, and one saga worker that does both reconciliation and crash recovery (both mean "claim a saga with no live lease and run its next step"). The provider runs in its own container, so a killed replica cannot erase a charge. `harness/` never imports application code.
 
-## 3. Data model (main tables)
+## 3. Data model and invariants
 
-- `inventory (sku, node_id)`: `initial_qty, on_hand, reserved, sold, safety_stock`, with CHECK constraints for I1 to I3.
-- `reservations` and `reservation_lines`: holds at specific nodes, with `expires_at`. The reservation also stores the customer's `lat, lng`, because allocation at checkout needs it.
-- `orders`, `order_lines`, `payments (reference UNIQUE)`, `allocations`, `allocation_runs`.
-- `sagas`: `state, version, lease_owner, lease_until, next_run_at, attempts`, plus `saga_steps` as history.
-- `idempotency_records (client_id, route, key)`: request hash, status, stored response.
-- `stock_ledger`: append-only. Each type has a fixed effect, so replaying the ledger rebuilds stock (I5):
+`inventory (sku, node_id)` holds `initial_qty, on_hand, reserved, sold, safety_stock`. Holds live on reservation lines at specific nodes; sagas carry `state, version, lease_owner, lease_until`; an append-only `stock_ledger` replays to the current stock.
 
-| Type | on_hand | reserved | sold |
-|---|---|---|---|
-| SEED, ADJUST | +q | | |
-| HOLD | | +q | |
-| RELEASE | | -q | |
-| MOVE | | -q at old node, +q at new node (two rows) | |
-| SALE | -q | -q | +q |
+Invariants: I1 `sold + reserved + free = initial`; I2 nothing negative; I3 `free >= safety_stock`; I4 reserved equals open holds; I5 the ledger replays to stock; I6 one charge per confirmed order; I7 allocated equals ordered; I8 every unrefunded charge has a confirmed order; I9 one key, at most one order. I1 to I3 are CHECK constraints; an independent checker reads PostgreSQL and the provider for all nine.
 
-## 4. Invariants I prove
+## 4. Consistency model
 
-Per (sku, node): I1 `sold + reserved + free = initial_qty`; I2 nothing negative, `on_hand >= reserved`; I3 `free >= safety_stock`; I4 `reserved` equals the sum of open hold lines; I5 the ledger replays to current stock.
-Across orders: I6 a confirmed order has exactly one successful charge; I7 allocated quantity equals ordered quantity; I8 once settled, every unrefunded charge has a confirmed order (checked against the mock provider's own records); I9 one key gives at most one business effect.
-I1 to I3 are CHECK constraints, so the database itself rejects a bad write. The rest are checked by an independent checker in `harness/invariants` that reads PostgreSQL and the provider directly.
+- Strong consistency in PostgreSQL at READ COMMITTED: correctness comes from conditional updates and row locks, not a stricter level.
+- Rows are always locked in (sku, node_id) order, so carts cannot deadlock. A cart is held completely or not at all: up to 3 re-plans from a savepoint, then a final attempt that locks the rows first, so `409 OUT_OF_STOCK` means the stock is really gone.
+- Database time decides every expiry and lease.
+- Sagas instead of distributed transactions: no transaction is open across the provider call, and every step checks the saga `version`, so a replica that lost its lease changes nothing.
 
-## 5. Consistency model
+## 5. Checkout saga
 
-- **Strong consistency inside PostgreSQL, at READ COMMITTED.** Correctness comes from conditional updates and row locks, not from a stricter isolation level. A stricter level would add retries without making anything safer.
-- **Fixed lock order.** A multi-SKU cart updates rows in (sku, node_id) order, so two overlapping carts cannot deadlock.
-- **All or nothing per cart.** If any line fails, I roll back to a savepoint and re-plan, up to 3 times. A cart is fully held or not held at all.
-- **Database time only.** Expiry and leases use `now()` in PostgreSQL, so clock drift between replicas does not matter.
-- **Sagas instead of distributed transactions.** The provider call is a network call, so no transaction stays open across it. Each saga step is a short transaction that checks `version`. A replica that lost its lease changes nothing.
-- **Eventual consistency only in two places:** expiry (at most about 5 s late) and reconciliation of unknown payments.
+1. One transaction: key (`IN_PROGRESS`), holds (when checkout gets cart lines), `HELD -> LOCKED`, order, payment reference, saga in `PAYMENT_PENDING` with a 20 s lease.
+2. Charge, with no transaction open and a timeout shorter than the lease.
+3. Record `PAID`, `PAYMENT_DECLINED` (stock released in the same transaction) or `PAYMENT_UNKNOWN`.
+4. Allocate and move the holds in one transaction; if a move fails, keep the original holds, which are already valid.
+5. Confirm: stock becomes sold, ledger rows are written, the response is stored under the key.
 
-## 6. Checkout saga
+Unknown payments are reconciled by query: charged continues; declined compensates; not found after a grace period is voided first, so a late charge cannot land; unreachable after 8 tries becomes `NEEDS_REVIEW`, stock still held. Compensation refunds or voids, then releases; each step is idempotent, so a crash mid-way just resumes.
 
-1. One transaction: the idempotency record (`IN_PROGRESS`), `HELD -> LOCKED`, the order, and the saga in `PAYMENT_PENDING` with a new payment reference and a lease. `STARTED` exists only inside this transaction, so there is no crash point between "saga created" and "reference known".
-2. Call the provider, with no transaction open and a timeout shorter than the lease.
-3. Record `PAID`, `PAYMENT_DECLINED` or `PAYMENT_UNKNOWN`.
-4. Allocate, then move the holds to the new plan in one transaction. If a move fails, keep the original holds, which are already a valid plan.
-5. Confirm: reserved and on_hand go down, sold goes up, ledger rows are written, and the final response is stored under the key.
+## 6. Idempotency
 
-States: `PAYMENT_PENDING -> PAID | PAYMENT_DECLINED | PAYMENT_UNKNOWN`. `PAYMENT_UNKNOWN -> PAID | COMPENSATING | NEEDS_REVIEW`. `NEEDS_REVIEW -> PAID | COMPENSATING` (the reconciler keeps retrying). `PAID -> ALLOCATED -> CONFIRMED`. `PAID | ALLOCATED -> COMPENSATING -> FAILED`. Terminal states: `CONFIRMED`, `PAYMENT_DECLINED` (its stock is released in the same transaction) and `FAILED`.
+Every POST needs `Idempotency-Key`, scoped by `X-Client-Id` and route, written in the same transaction as the effect. A different body gives `422`; a replay returns the stored status and body. A duplicate checkout polls up to 10 s for the stored answer, else `409 REQUEST_IN_PROGRESS`. A checkout that loses its lease stores a `202`, so replays always match. Duplicates on one replica wait in memory, not on a database connection. Because every POST is idempotent, nginx may retry a POST on the other replica when one dies.
 
-Compensation is the reverse of what was done: void an uncharged reference, or refund a charge, then release the stock. Each step is idempotent, so a crash during compensation is simply resumed.
+## 7. Allocation and its cost
 
-## 7. Idempotency
+Fewest nodes first, then shortest total haversine distance. The search prunes a partial plan when the remaining slots cannot cover what is left, or when its distance already exceeds the best plan, and never drops a node only because a nearer one stocks more. It considers the 64 nearest useful nodes; over budget or over that limit it returns the best plan found, else set-cover greedy, else the existing holds, marked `optimal: false`. `GET /orders/{id}/allocation` explains the choice from the comparisons the search really made.
 
-Every POST needs `Idempotency-Key`, scoped by `X-Client-Id` and route. The key is written in the same transaction as the effect, so a crash leaves both or neither. The same key with a different body returns `422`. A replay returns the stored status and body. A duplicate of a short write waits on the unique key, bounded by `lock_timeout`. A duplicate checkout polls the record for up to 10 s without holding a connection. Once the order exists, it gets `202` with the order ID, and otherwise `409 REQUEST_IN_PROGRESS`. Clients retry with the same key, including after a `502` from nginx when a replica dies mid-request.
+Measured through the API: 0.21 ms on average, and it matched exhaustive search in all 300 benchmark orders. Split-shipment rate 53.5% against 82.5% for nearest-node-per-line. On 100 "trap" orders, built so greedy set cover takes the wrong first node, it averaged 1.99 shipments against 2.98.
 
-## 8. Allocation and its cost
+## 8. How I test it, and results
 
-- Objective: fewest nodes first, then the smallest total haversine distance.
-- Search: try plans of size 1, then 2, and so on. Branch and bound prunes a partial plan when its distance already exceeds the best plan, or when the remaining slots cannot cover the remaining quantity. A line may split across nodes, so I never drop a node only because a nearer one stocks more.
-- Cost: with 205 nodes, size 2 is about 21,000 pairs and size 3 about 1.4 million. Most orders finish at size 1 or 2 well inside 50 ms. Bigger ones hit the budget and return the best plan found with `optimal: false`.
-- Baselines: per-line greedy (nearest node per line) and set-cover greedy (the node covering the most remaining units first). On small cases all three are checked against exhaustive search. The harness prints split rates, and mine must be strictly below per-line greedy.
-- The engine is a pure function with no I/O, so it is easy to test. Its explanation (`GET /orders/{id}/allocation`) is built from the real comparisons the search made.
-- Allocation runs after payment, as the brief requires. The reservation already holds a valid plan, so if moving holds fails, I keep that plan and the order is still correct.
+Concurrency tests on real PostgreSQL with two app instances, 20 runs in a row; a real SIGKILL at each of six crash points; the harness. The committed run: 5,000 checkouts in 59 s, `api1` killed mid-run and 27 sagas taken over, reserved stock 0 after 264 s, 500 of 500 replays identical, I1 to I9 passing.
 
-## 9. How I test the hard core
-
-- Concurrency tests on real PostgreSQL (Testcontainers) with two app instances: last-unit race, 100 requests for 10 units, overlapping multi-SKU carts, two sweepers, expiry against checkout, 100 duplicates of one key. Each runs 20 times.
-- Crash points (`CRASH_AT`, test mode only) SIGKILL the process at each saga step. The test then checks that recovery settles the saga with I1 to I9 holding.
-- Harness: 5,000 checkouts through nginx with duplicate keys, a real `docker kill` of one replica mid-run, 500 replayed keys, and the invariant checker at the end. Reports with p50, p95 and p99 are saved from the real run.
-
-## 10. Failure modes
+## 9. Failure modes
 
 | Failure | What happens |
 |---|---|
 | Last-unit race | Conditional update: one wins, the other gets 409 |
-| Replica dies before commit | PostgreSQL rolls back; nothing changed |
-| Replica dies mid-saga | Lease expires; the other replica claims it with `SKIP LOCKED` within 30 s and resumes |
-| Dies during the payment call | Recovery queries the provider by reference before anything else |
-| Payment timeout | `PAYMENT_UNKNOWN`; stock held; reconcile by query with backoff |
-| Late charge after a timeout | Void the reference before releasing; a voided reference can never be charged |
-| Provider down for long | `NEEDS_REVIEW`, stock stays held, alert logged. This is a known limit: that stock is locked until the provider answers |
-| Both sweepers see one hold | `SKIP LOCKED` plus a status check: exactly one release |
-| Expiry vs checkout | Both are conditional on `status = HELD` (checkout also on `expires_at > now()`): one wins |
-| Database down | Fail closed; `/ready` returns 503; workers resume when it returns |
-| Allocation over budget | Best plan found, else set-cover greedy, else existing holds; `optimal: false` |
+| Replica dies mid-saga | Lease expires; the other replica claims it with `SKIP LOCKED` and resumes |
+| Dies during the payment call | Recovery queries the provider first; if it never saw the reference, it charges again with the same reference (charged at most once) |
+| Replica stalls past its lease | The new owner bumps the version; every late write fails |
+| Provider down for long | `NEEDS_REVIEW`, stock held (a known limit) |
+| Expiry against checkout | Both conditional on `HELD`; exactly one wins |
+| Database down | Fail closed; `/ready` is 503; workers resume |
 
-## 11. What I left out, and why
+## 10. What I left out, and why
 
-- **Authentication and accounts.** `X-Client-Id` is trusted, so all anonymous clients share one key space.
-- **Redis, Kafka and queues.** PostgreSQL row locks and `SKIP LOCKED` workers are enough at this scale and remove a whole class of dual-write bugs.
-- **Hot-SKU sharded counters.** I only add these if measurements show contention on a single row is the bottleneck.
-- **Partial fulfilment, returns and cancellation after confirmation.** An order ships completely or not at all.
-- **Stricter isolation (SERIALIZABLE).** It would add retry storms under a flash sale and buys nothing that the conditional updates don't already give.
-- **Re-running the optimiser at reservation time.** Holds are placed by a simple feasible picker, and the optimiser runs once at checkout. This keeps reservations fast.
-- **Risks that remain:** a long provider outage keeps stock held (`NEEDS_REVIEW`). The allocation search can return a non-optimal plan under the time budget, and it says so.
+No authentication, no Redis or Kafka (row locks and `SKIP LOCKED` suffice), no partial fulfilment, no SERIALIZABLE (retry storms, no extra safety). I measured a hot-SKU queue per SKU: it removed every lost race but cut throughput by 16.5%, because row locks already queue writers, so it is off. Remaining risks: a long provider outage keeps stock held, and reservation p95 at 200 requests/s was 363 ms against a 200 ms target.

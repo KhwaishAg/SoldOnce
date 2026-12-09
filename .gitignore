@@ -8,6 +8,7 @@ coverage/
 # Specs and assessment papers stay local; only the design document is shared
 docs/*
 !docs/DESIGN.md
+!docs/DESIGN.pdf
 CLAUDE.md
 harness/customers.json
 harness/load/out/
