@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PoolClient } from 'pg';
 import { DatabaseService, Queryable } from '../common/database.service';
+import { haversineKm } from '../common/geo';
 import { appendLedger } from '../inventory/inventory.repository';
 import type { AllocationResult } from './allocate';
 import { AllocationInput, PlanLine } from './model';
@@ -171,7 +172,32 @@ export class AllocationStore {
     );
     if (rows.length === 0) return null;
     const e = rows[0].explanation;
+    // Where things are, so the dashboard can draw the plans: the customer and every node named
+    // in the chosen or rejected plans, with its real distance to the customer.
+    const customer = await this.db.pool.query(
+      `SELECT r.lat, r.lng FROM orders o JOIN reservations r ON r.id = o.reservation_id WHERE o.id = $1`,
+      [orderId],
+    );
+    const ids = [
+      ...new Set([
+        ...(e.selected ?? []).map((s: { node: string }) => s.node),
+        ...(e.rejected ?? []).flatMap((r: { nodes: string[] }) => r.nodes),
+      ]),
+    ];
+    const nodes = await this.db.pool.query(
+      `SELECT id, type, lat, lng FROM nodes WHERE id = ANY($1::text[])`,
+      [ids],
+    );
+    const c = customer.rows[0];
     return {
+      customer: c ? { lat: c.lat, lng: c.lng } : null,
+      nodes: nodes.rows.map((n) => ({
+        id: n.id,
+        type: n.type,
+        lat: n.lat,
+        lng: n.lng,
+        distanceKm: c ? Number(haversineKm(c.lat, c.lng, n.lat, n.lng).toFixed(3)) : null,
+      })),
       algorithm: rows[0].algorithm,
       optimal: rows[0].optimal,
       shipments: e.shipments,
