@@ -99,6 +99,7 @@ export class DashboardController {
       invariants: await read('invariants.json'),
       demo: await read('demo-summary.json'),
       allocation: await read('allocation-bench.json'),
+      hotSku: await read('hot-sku.json'),
     };
   }
 }
