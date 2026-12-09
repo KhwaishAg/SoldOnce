@@ -121,5 +121,114 @@ export interface Reports {
       invariants: Array<{ id: string; name: string; ok: boolean; violations: number }>;
     };
   } | null;
-  demo: { writtenAt: string; content: { ok: boolean; ranAt: string } } | null;
+  // The demo summary has many nested figures; screens read the few they show.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  demo: { writtenAt: string; content: any } | null;
+  allocation: { writtenAt: string; content: { random: BenchSet; trap: BenchSet } } | null;
+}
+
+export interface PlanNode {
+  id: string;
+  type: string;
+  lat: number;
+  lng: number;
+  distanceKm: number | null;
+}
+
+export interface AllocationWithPlaces extends AllocationExplanation {
+  customer: { lat: number; lng: number } | null;
+  nodes: PlanNode[];
+}
+
+export interface ReservationRow {
+  reservationId: string;
+  customerId: string;
+  status: string;
+  expiresAt: string;
+  createdAt: string;
+  units: number;
+  lines: number;
+}
+
+export interface ReservationList {
+  now: string;
+  items: ReservationRow[];
+  counts: Record<string, number>;
+  nextCursor: string | null;
+}
+
+export interface InventoryRow {
+  sku: string;
+  nodeId: string;
+  initialQty: number;
+  onHand: number;
+  reserved: number;
+  sold: number;
+  safetyStock: number;
+  free: number;
+  sellable: number;
+}
+
+export interface LedgerEntry {
+  id: number;
+  type: string;
+  qty: number;
+  referenceId: string;
+  at: string;
+}
+
+export type ActivityItem =
+  | { kind: 'saga'; at: string; orderId: string; from: string | null; to: string; replica: string }
+  | {
+      kind: 'stock';
+      at: string;
+      referenceId: string;
+      type: string;
+      sku: string;
+      nodeId: string;
+      qty: number;
+    };
+
+export interface BenchSet {
+  kind: 'random' | 'trap';
+  cases: number;
+  splitRate: Record<'perLineGreedy' | 'setCoverGreedy' | 'ours' | 'exhaustive', number>;
+  avgShipments: Record<'perLineGreedy' | 'setCoverGreedy' | 'ours' | 'exhaustive', number>;
+  oursFewerShipmentsThan: { perLineGreedy: number; setCoverGreedy: number };
+  ours: {
+    optimal: number;
+    matchedExhaustiveWhenOptimal: number;
+    avgSearchMs: number;
+    maxSearchMs: number;
+  };
+}
+
+/**
+ * A write through the public API, exactly like any other client: every POST carries a fresh
+ * Idempotency-Key, so a double click or a retry can never apply twice.
+ */
+export async function postJson<T>(path: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': crypto.randomUUID(),
+        'X-Client-Id': 'dashboard',
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiFailure(0, 'UNREACHABLE', 'The API could not be reached.');
+  }
+  const json = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new ApiFailure(
+      res.status,
+      json?.error?.code ?? `HTTP_${res.status}`,
+      json?.error?.message ?? res.statusText,
+    );
+  }
+  return json as T;
 }
