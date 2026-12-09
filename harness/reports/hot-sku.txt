@@ -1,0 +1,8 @@
+Hot-SKU benchmark: 2000 shoppers, 200 at a time, one SKU with 600 units over 60 nodes
+  queue off: 219.9 req/s, 66 holds/s, p50 608.5 ms, p95 1979.9 ms, 798 lost races, 600 held
+  queue on : 185.7 req/s, 55.7 holds/s, p50 673.4 ms, p95 2134.3 ms, 0 lost races, 600 held
+  queue off: 223.7 req/s, 67.1 holds/s, p50 605.3 ms, p95 2137.4 ms, 874 lost races, 600 held
+  queue on : 184.7 req/s, 55.4 holds/s, p50 715.4 ms, p95 2021.8 ms, 0 lost races, 600 held
+  mean: off 221.8 req/s (p95 2058.7 ms, 836 lost races); on 185.2 req/s (p95 2078.1 ms, 0 lost races)
+  throughput change with the queue: -16.5%
+  correct in every round (600 held, every request answered): yes

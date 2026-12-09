@@ -96,7 +96,7 @@ How each item of the brief's completion levels is met, and where the evidence is
 | 2 | Correct handling of payment "unknown" | Done. `PAYMENT_UNKNOWN` keeps the stock held and reconciliation asks the provider; tested for a timeout that charged, one that did not, a late charge before and after the void, and a long outage |
 | 2 | Allocation beats greedy on the harness split-shipment set | Done. Against the brief's greedy baseline (nearest node per line, the plan that picks W1 + S7): **53.5% split shipments against 82.5%** on 200 random orders, and 99% against 100% on 100 trap orders. Printed as a "Level 2 check" line in [harness/reports/allocation-bench.txt](harness/reports/allocation-bench.txt) |
 | 2 | Recovers after `kill -9` with no leaked reservations | Done. A real SIGKILL at each of the six crash points in the tests; in the demo `api1` was killed mid-run and reserved stock was 0 after 268 s |
-| 3 | Hot-SKU handling with measured throughput gain | Not built. The per-SKU conflict counter is in `/metrics`, but there is no measurement yet showing that one hot row is the bottleneck, so sharding was not added |
+| 3 | Hot-SKU handling with measured throughput gain | Built and measured, **no gain, so it is off**. A queue per SKU (`HOT_SKU_QUEUE=true`, a PostgreSQL advisory lock per SKU) removed every lost race (836 to 0) but cut throughput by 16.5% (222 to 185 requests/s), because PostgreSQL's row locks already queue writers on each stock row. Measured with `npm --prefix harness run bench:hot`; see [harness/reports/hot-sku.txt](harness/reports/hot-sku.txt) |
 | 3 | Allocation explanation API ("why this node") | Done. `GET /api/v1/orders/{id}/allocation`; the reasons come from the comparisons the search really made (example below) |
 
 **On set-cover greedy.** It ties ours on split rate, and it always will: if one node can ship the
@@ -204,14 +204,15 @@ DATABASE_URL=... npm run seed -- --fixture fewest-shipments
 - **Metrics** counters live in each replica's memory and reset when it restarts; values that must
   be exact (reserved units, open unknown payments) are read from the database at scrape time.
 - **The mock provider** keeps its records in memory; restarting its container forgets them.
-- **Hot-SKU sharded counters** (Level 3) were not built: there is no measurement yet that shows
-  single-row contention is the bottleneck.
+- **Hot-SKU handling** does not raise throughput here: the per-SKU queue was built and measured
+  (no lost races, but 16.5% fewer requests per second), so it is off by default. Sharded counters
+  were not tried.
 
 ## With another week
 
 1. Profile the reservation path under load (pool size, statement count per hold, a single
    multi-row conditional update) and get p95 under 200 ms.
-2. Measure contention on the hot SKUs with the existing per-SKU conflict counter, then try
-   sharded stock counters and keep them only if throughput improves with all invariants holding.
+2. Try sharded stock counters for hot SKUs (the per-SKU queue removed lost races but cost
+   throughput) and keep them only if throughput improves with all invariants holding.
 3. A PostgreSQL restart in the chaos suite, and a run with both replicas restarted in turn.
 4. Retention for idempotency records and the ledger, and alerts on `NEEDS_REVIEW`.

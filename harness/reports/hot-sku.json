@@ -1,0 +1,77 @@
+{
+  "ranAt": "2026-12-09T03:50:34.979Z",
+  "requests": 2000,
+  "concurrency": 200,
+  "rounds": [
+    {
+      "queue": false,
+      "requests": 2000,
+      "held": 600,
+      "outOfStock": 1400,
+      "otherStatus": 0,
+      "seconds": 9.1,
+      "requestsPerSecond": 219.9,
+      "holdsPerSecond": 66,
+      "p50Ms": 608.5,
+      "p95Ms": 1979.9,
+      "conflicts": 798,
+      "reservedAfter": 600
+    },
+    {
+      "queue": true,
+      "requests": 2000,
+      "held": 600,
+      "outOfStock": 1400,
+      "otherStatus": 0,
+      "seconds": 10.77,
+      "requestsPerSecond": 185.7,
+      "holdsPerSecond": 55.7,
+      "p50Ms": 673.4,
+      "p95Ms": 2134.3,
+      "conflicts": 0,
+      "reservedAfter": 600
+    },
+    {
+      "queue": false,
+      "requests": 2000,
+      "held": 600,
+      "outOfStock": 1400,
+      "otherStatus": 0,
+      "seconds": 8.94,
+      "requestsPerSecond": 223.7,
+      "holdsPerSecond": 67.1,
+      "p50Ms": 605.3,
+      "p95Ms": 2137.4,
+      "conflicts": 874,
+      "reservedAfter": 600
+    },
+    {
+      "queue": true,
+      "requests": 2000,
+      "held": 600,
+      "outOfStock": 1400,
+      "otherStatus": 0,
+      "seconds": 10.83,
+      "requestsPerSecond": 184.7,
+      "holdsPerSecond": 55.4,
+      "p50Ms": 715.4,
+      "p95Ms": 2021.8,
+      "conflicts": 0,
+      "reservedAfter": 600
+    }
+  ],
+  "summary": {
+    "off": {
+      "requestsPerSecond": 221.8,
+      "p95Ms": 2058.7,
+      "conflicts": 836
+    },
+    "on": {
+      "requestsPerSecond": 185.2,
+      "p95Ms": 2078.1,
+      "conflicts": 0
+    }
+  },
+  "throughputGainPct": -16.5,
+  "correct": true
+}
