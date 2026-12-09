@@ -84,12 +84,43 @@ wrong: a nearby node stocks four of the six lines, greedy takes it first because
 most units, and then needs two more nodes, while the real optimum is two other nodes that split
 the lines between them. Case 0 is the brief's worked example (W1 + S7 versus W2).
 
+## Completion levels
+
+How each item of the brief's completion levels is met, and where the evidence is.
+
+| Level | Item | Status and evidence |
+|---|---|---|
+| 1 | Reserve with expiry, zero oversell on two replicas | Done. Concurrency tests across two app instances (last unit, 100 requests for 10 units, overlapping carts, two sweepers), 20 runs in a row; the demo sold 1,070 of 1,200 units with I1 to I9 holding |
+| 1 | Checkout saga with undo on decline | Done. A decline releases the stock in the same transaction as the state change; tested, and 122 declines in the demo |
+| 1 | Idempotency keys on every write | Done. Every `POST` needs `Idempotency-Key`; 500 of 500 replays identical, 100 concurrent duplicates make one order |
+| 2 | Correct handling of payment "unknown" | Done. `PAYMENT_UNKNOWN` keeps the stock held and reconciliation asks the provider; tested for a timeout that charged, one that did not, a late charge before and after the void, and a long outage |
+| 2 | Allocation beats greedy on the harness split-shipment set | Done. Against the brief's greedy baseline (nearest node per line, the plan that picks W1 + S7): **53.5% split shipments against 82.5%** on 200 random orders, and 99% against 100% on 100 trap orders. Printed as a "Level 2 check" line in [harness/reports/allocation-bench.txt](harness/reports/allocation-bench.txt) |
+| 2 | Recovers after `kill -9` with no leaked reservations | Done. A real SIGKILL at each of the six crash points in the tests; in the demo `api1` was killed mid-run and reserved stock was 0 after 268 s |
+| 3 | Hot-SKU handling with measured throughput gain | Not built. The per-SKU conflict counter is in `/metrics`, but there is no measurement yet showing that one hot row is the bottleneck, so sharding was not added |
+| 3 | Allocation explanation API ("why this node") | Done. `GET /api/v1/orders/{id}/allocation`; the reasons come from the comparisons the search really made (example below) |
+
+**On set-cover greedy.** It ties ours on split rate, and it always will: if one node can ship the
+whole order, that node also covers the most units, so set-cover greedy takes it too. Where the
+two differ is the number of shipments when an order must split. The trap set shows it: ours
+averaged 1.99 shipments per order against 2.98 for set-cover greedy, fewer in 99 of 100 orders.
+
+**Explanation API**, for the brief's worked example (A, B and C; W1 at 10 km has A and B, S7 at
+5 km has C, W2 at 40 km has all three). Real response, trimmed:
+
+```json
+{
+  "algorithm": "bnb-v1", "optimal": true, "shipments": 1, "totalDistanceKm": 40,
+  "selected": [{ "node": "W2", "reason": "covers all 3 lines in one shipment" }],
+  "rejected": [{ "nodes": ["S7", "W1"], "reason": "2 shipments (nearest node per line)" }],
+  "nodesExplored": 3, "durationMs": 1.587
+}
+```
+
 ## Test it
 
 ```bash
 cd apps/api && npm ci && npm test     # 170 tests in 24 suites; needs Docker (each suite starts its own PostgreSQL)
 cd harness && npm ci && npm test      # data generator and mock provider
-cd apps/web && npm ci && npm test     # colour contrast of every text/background pair, both themes
 ```
 
 The tests aim at what can go wrong, on real PostgreSQL:
@@ -111,7 +142,6 @@ The tests aim at what can go wrong, on real PostgreSQL:
 ```mermaid
 flowchart LR
   K[k6 load, harness] --> N[nginx]
-  U[Dashboard apps/web] --> N
   N --> A1[API replica R1]
   N --> A2[API replica R2]
   A1 --> DB[(PostgreSQL 16)]
@@ -132,7 +162,6 @@ and the saga worker (reconciliation and crash recovery) run in both, and claim w
 | `apps/api/src` | NestJS API: `inventory`, `reservation`, `idempotency`, `checkout` (saga), `payment`, `allocation` (pure search), `workers`, `observability` |
 | `apps/api/prisma/migrations` | SQL schema; invariants I1 to I3 are CHECK constraints, the stock ledger is append-only |
 | `harness/` | Data generator, mock payment provider, k6 load, chaos, invariant checker, allocation benchmark, demo. It never imports application code. |
-| `apps/web` | Operations dashboard (React): Overview, Orders and the saga timeline so far |
 
 ### API
 
@@ -145,7 +174,7 @@ and the saga worker (reconciliation and crash recovery) run in both, and claim w
 | `GET /api/v1/orders/{id}/allocation` | Which nodes ship the order, and why (FR-10) |
 | `GET /api/v1/sagas`, `GET /api/v1/sagas/{orderId}` | Saga list and step history |
 | `GET /api/v1/inventory`, `POST /api/v1/inventory/adjustments` | Stock per SKU and node; operator adjustment |
-| `GET /api/v1/summary`, `GET /api/v1/reports` | Dashboard reads: totals and replica heartbeats (cached 1 s); the harness's last reports |
+| `GET /api/v1/summary`, `GET /api/v1/reports` | Totals, orders by state and replica heartbeats (cached 1 s); the harness's last reports |
 | `GET /health`, `/ready`, `/metrics` | Operations (Prometheus format) |
 
 Every `POST` needs an `Idempotency-Key` header; `X-Client-Id` scopes it (default `anonymous`).
@@ -158,12 +187,6 @@ cd harness && npm ci
 DATABASE_URL=postgres://soldonce:soldonce-local@localhost:5433/soldonce npm run seed
 npm run seed -- --list                       # the worked-example fixtures
 DATABASE_URL=... npm run seed -- --fixture fewest-shipments
-```
-
-### Dashboard
-
-```bash
-cd apps/web && npm ci && npm run dev         # http://localhost:5173, talks to localhost:8080
 ```
 
 ## Known limits
@@ -181,9 +204,6 @@ cd apps/web && npm ci && npm run dev         # http://localhost:5173, talks to l
 - **Metrics** counters live in each replica's memory and reset when it restarts; values that must
   be exact (reserved units, open unknown payments) are read from the database at scrape time.
 - **The mock provider** keeps its records in memory; restarting its container forgets them.
-- **The dashboard** has the Overview (live stock, order states, unknown payments, replica
-  heartbeats and the last invariant report) and the Orders screens with the saga timeline;
-  Allocation, Stock, Reservations and the Chaos lab are not built yet.
 - **Hot-SKU sharded counters** (Level 3) were not built: there is no measurement yet that shows
   single-row contention is the bottleneck.
 
@@ -193,7 +213,5 @@ cd apps/web && npm ci && npm run dev         # http://localhost:5173, talks to l
    multi-row conditional update) and get p95 under 200 ms.
 2. Measure contention on the hot SKUs with the existing per-SKU conflict counter, then try
    sharded stock counters and keep them only if throughput improves with all invariants holding.
-3. Finish the dashboard: the allocation comparison, stock with its ledger, reservations with
-   live countdowns, and the Chaos lab.
-4. A PostgreSQL restart in the chaos suite, and a run with both replicas restarted in turn.
-5. Retention for idempotency records and the ledger, and alerts on `NEEDS_REVIEW`.
+3. A PostgreSQL restart in the chaos suite, and a run with both replicas restarted in turn.
+4. Retention for idempotency records and the ledger, and alerts on `NEEDS_REVIEW`.
