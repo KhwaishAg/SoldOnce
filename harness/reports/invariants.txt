@@ -1,4 +1,4 @@
-Invariant check at 2026-12-08T18:50:21.767Z: ALL PASS
+Invariant check at 2026-12-09T03:59:23.796Z: ALL PASS
 Settled: yes (waited 0.0 s)
   PASS  I1  sold + reserved + free = initial, per SKU and node
   PASS  I2  nothing negative, and on_hand >= reserved
@@ -9,4 +9,4 @@ Settled: yes (waited 0.0 s)
   PASS  I7  allocated quantity equals ordered quantity, and confirmed allocations equal units sold per node
   PASS  I8  after settling, every successful unrefunded charge at the provider has a confirmed order
   PASS  I9  one idempotency key gives at most one order
-Totals: orders=788, confirmed=653, declined=110, failed=25, units_sold=1070, units_reserved=0, sellable_at_start=1200, provider_charged=653, provider_refunded=0, provider_voided=25
+Totals: orders=780, confirmed=645, declined=109, failed=26, units_sold=1056, units_reserved=0, sellable_at_start=1200, provider_charged=645, provider_refunded=0, provider_voided=26

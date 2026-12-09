@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-12-08T18:50:21.767Z",
+  "checkedAt": "2026-12-09T03:59:23.796Z",
   "settled": true,
   "waitedMs": 5,
   "ok": true,
@@ -69,15 +69,15 @@
     }
   ],
   "totals": {
-    "orders": 788,
-    "confirmed": 653,
-    "declined": 110,
-    "failed": 25,
-    "units_sold": 1070,
+    "orders": 780,
+    "confirmed": 645,
+    "declined": 109,
+    "failed": 26,
+    "units_sold": 1056,
     "units_reserved": 0,
     "sellable_at_start": 1200,
-    "provider_charged": 653,
+    "provider_charged": 645,
     "provider_refunded": 0,
-    "provider_voided": 25
+    "provider_voided": 26
   }
 }

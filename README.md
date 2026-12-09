@@ -56,25 +56,25 @@ one run on a laptop and will differ on other machines.
 
 | Check | Result |
 |---|---|
-| Oversell | None: 1,070 units sold of 1,200 sellable; I1 to I9 all pass |
-| Replica killed mid-run | `api2` took over 32 sagas; no client was left without an answer |
-| Reserved stock after the load stopped | 0 after 268 s (limit 360 s; abandoned carts expire at 5 min) |
+| Oversell | None: 1,056 units sold of 1,200 sellable; I1 to I9 all pass |
+| Replica killed mid-run | `api2` took over 27 sagas; no client was left without an answer |
+| Reserved stock after the load stopped | 0 after 264 s (limit 360 s; abandoned carts expire at 5 min) |
 | Expiry lag | at most 1 s after `expires_at` (target 5 s) |
-| Replay | 500 of 500 identical responses; 788 orders before and after |
-| Money | 653 confirmed orders, 653 charges at the provider, 25 voided, none charged twice |
-| Checkout answers | 720 confirmed (201, counting same-key retries), 47 payment unknown (202), 122 declined (402), 4,111 out of stock (409); no 409 for "still in progress", no 422, no client gave up |
+| Replay | 500 of 500 identical responses; 780 orders before and after |
+| Money | 645 confirmed orders, 645 charges at the provider, 26 voided, none charged twice |
+| Checkout answers | 699 confirmed (201, counting same-key retries), 50 payment unknown (202), 127 declined (402), 4,124 out of stock (409); no 409 for "still in progress", no 422, no client gave up |
 | Split shipments, 200 random orders | nearest node per line 82.5%, set-cover greedy 53.5%, ours 53.5%, exhaustive search 53.5% |
 | Shipments, 100 trap orders | nearest node per line 2.99, set-cover greedy 2.98, **ours 1.99**, exhaustive 1.99 per order; ours used fewer than set-cover in 99 of 100 |
-| Allocation search time | average 0.24 ms, maximum 5.3 ms (budget 50 ms); matched exhaustive search in all 300 |
-| Checkout latency during the storm | p50 765 ms, p95 2.8 s, p99 3.6 s |
-| Reservation latency at 200/s, alone | p50 724 ms, p95 912 ms (target 200 ms: not met, see limits) |
-| Peak requests in flight | 101 on api1, 139 on api2 |
+| Allocation search time | average 0.21 ms, maximum 4.0 ms (budget 50 ms); matched exhaustive search in all 300 |
+| Checkout latency during the storm | p50 720 ms, p95 2.2 s, p99 2.9 s |
+| Reservation latency at 200/s, alone | p50 280 ms, p95 363 ms (target 200 ms: not met, see limits) |
+| Peak requests in flight | 112 on api1, 114 on api2 |
 
-**Why 1,070 of 1,200 units sold.** Demand was far bigger than stock (5,000 checkouts for 1,200
-units), so 130 unsold units are not lost sales of available stock. The demo measures where they
-were: 123 came back to stock after the load had already stopped, with nobody left to buy them:
-121 from carts abandoned in the reservation scenario (they expire 5 minutes after they were made)
-and 2 from checkouts undone after an unknown payment turned out not to be charged. The other 7
+**Why 1,056 of 1,200 units sold.** Demand was far bigger than stock (5,000 checkouts for 1,200
+units), so 144 unsold units are not lost sales of available stock. The demo measures where they
+were: 136 came back to stock after the load had already stopped, with nobody left to buy them:
+135 from carts abandoned in the reservation scenario (they expire 5 minutes after they were made)
+and 1 from a checkout undone after an unknown payment turned out not to be charged. The other 8
 were already back in stock before the load ended; the demo does not trace them further (most
 likely they were released by declined payments after the last order that wanted those SKUs).
 
@@ -90,12 +90,12 @@ How each item of the brief's completion levels is met, and where the evidence is
 
 | Level | Item | Status and evidence |
 |---|---|---|
-| 1 | Reserve with expiry, zero oversell on two replicas | Done. Concurrency tests across two app instances (last unit, 100 requests for 10 units, overlapping carts, two sweepers), 20 runs in a row; the demo sold 1,070 of 1,200 units with I1 to I9 holding |
-| 1 | Checkout saga with undo on decline | Done. A decline releases the stock in the same transaction as the state change; tested, and 122 declines in the demo |
+| 1 | Reserve with expiry, zero oversell on two replicas | Done. Concurrency tests across two app instances (last unit, 100 requests for 10 units, overlapping carts, two sweepers), 20 runs in a row; the demo sold 1,056 of 1,200 units with I1 to I9 holding |
+| 1 | Checkout saga with undo on decline | Done. A decline releases the stock in the same transaction as the state change; tested, and 127 declines in the demo |
 | 1 | Idempotency keys on every write | Done. Every `POST` needs `Idempotency-Key`; 500 of 500 replays identical, 100 concurrent duplicates make one order |
 | 2 | Correct handling of payment "unknown" | Done. `PAYMENT_UNKNOWN` keeps the stock held and reconciliation asks the provider; tested for a timeout that charged, one that did not, a late charge before and after the void, and a long outage |
 | 2 | Allocation beats greedy on the harness split-shipment set | Done. Against the brief's greedy baseline (nearest node per line, the plan that picks W1 + S7): **53.5% split shipments against 82.5%** on 200 random orders, and 99% against 100% on 100 trap orders. Printed as a "Level 2 check" line in [harness/reports/allocation-bench.txt](harness/reports/allocation-bench.txt) |
-| 2 | Recovers after `kill -9` with no leaked reservations | Done. A real SIGKILL at each of the six crash points in the tests; in the demo `api1` was killed mid-run and reserved stock was 0 after 268 s |
+| 2 | Recovers after `kill -9` with no leaked reservations | Done. A real SIGKILL at each of the six crash points in the tests; in the demo `api1` was killed mid-run and reserved stock was 0 after 264 s |
 | 3 | Hot-SKU handling with measured throughput gain | Built and measured, **no gain, so it is off**. A queue per SKU (`HOT_SKU_QUEUE=true`, a PostgreSQL advisory lock per SKU) removed every lost race (836 to 0) but cut throughput by 16.5% (222 to 185 requests/s), because PostgreSQL's row locks already queue writers on each stock row. Measured with `npm --prefix harness run bench:hot`; see [harness/reports/hot-sku.txt](harness/reports/hot-sku.txt) |
 | 3 | Allocation explanation API ("why this node") | Done. `GET /api/v1/orders/{id}/allocation`; the reasons come from the comparisons the search really made (example below) |
 
@@ -191,8 +191,8 @@ DATABASE_URL=... npm run seed -- --fixture fewest-shipments
 
 ## Known limits
 
-- **Reservation latency** at 200 requests/s was p95 912 ms in the committed run (580 ms in an
-  earlier one) against a 200 ms target, on a laptop running other containers too. The likely limit is the 20-connection pool per replica and the
+- **Reservation latency** at 200 requests/s was p95 363 ms in the committed run (580 to 912 ms in
+  earlier ones) against a 200 ms target, on a laptop running other containers too. The likely limit is the 20-connection pool per replica and the
   single PostgreSQL; it has not been profiled yet.
 - **One PostgreSQL** is the single source of truth. If it is down, the API fails closed and the
   workers resume when it returns; there is no replica or failover.
