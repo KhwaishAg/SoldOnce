@@ -147,8 +147,14 @@ export function OrderDetail() {
                   <p className="mt-3 text-xs text-muted">
                     {allocation.data.shipments} shipment{allocation.data.shipments === 1 ? '' : 's'}
                     , {allocation.data.totalDistanceKm.toFixed(1)} km, {allocation.data.algorithm}
-                    {allocation.data.optimal ? ', proved optimal' : ', not proved optimal'}. Full
-                    reasons on the Allocation screen.
+                    {allocation.data.optimal ? ', proved optimal' : ', not proved optimal'}.{' '}
+                    <Link
+                      to={`/allocation?order=${o.orderId}`}
+                      className="text-accent hover:underline"
+                    >
+                      See why on the Allocation screen
+                    </Link>
+                    .
                   </p>
                 )}
               </>

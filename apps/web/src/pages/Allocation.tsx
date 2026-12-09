@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { CheckCircle2, MinusCircle } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { BenchChart } from '../components/BenchChart';
 import { PageTitle } from '../components/PageTitle';
 import { PlanMap } from '../components/PlanMap';
@@ -36,7 +36,8 @@ export function Allocation() {
     queryFn: () => getJson<OrderList>('/api/v1/orders?status=CONFIRMED&limit=25'),
     refetchInterval: 5000,
   });
-  const [picked, setPicked] = useState<string | null>(null);
+  const [params] = useSearchParams();
+  const [picked, setPicked] = useState<string | null>(params.get('order'));
   const orderId = picked ?? orders.data?.items[0]?.orderId ?? null;
   const plan = useQuery({
     queryKey: ['allocation', orderId],
