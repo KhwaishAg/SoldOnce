@@ -350,6 +350,7 @@ async function main() {
       },
       trap: {
         cases: trap.cases,
+        splitRate: trap.splitRate,
         avgShipments: trap.avgShipments,
         fewerThan: trap.oursFewerShipmentsThan,
         moreThan: trap.oursMoreShipmentsThan,
@@ -414,10 +415,12 @@ After the load stopped, ${Object.values(s.unsold.returnedAfterLoadStopped).reduc
 ## Allocation, ${s.allocation.random.cases} small random orders through the real API
 
 Split-shipment rate: per-line greedy ${pct(s.allocation.random.splitRate.perLineGreedy)}, set-cover greedy ${pct(s.allocation.random.splitRate.setCoverGreedy)}, **ours ${pct(s.allocation.random.splitRate.ours)}**, exhaustive ${pct(s.allocation.random.splitRate.exhaustive)}.
+**Level 2 check:** split-shipment rate ${pct(s.allocation.random.splitRate.ours)} against the brief's greedy baseline (nearest node per line) ${pct(s.allocation.random.splitRate.perLineGreedy)}: strictly below, ${s.allocation.random.splitRate.ours < s.allocation.random.splitRate.perLineGreedy ? 'yes' : 'no'}.
 Proved optimal in ${s.allocation.random.optimal} orders; matched exhaustive search in ${s.allocation.random.matchedExhaustive} of them.
 
 ## Allocation, ${s.allocation.trap.cases} trap orders where greedy set cover goes wrong
 
+Split-shipment rate: per-line greedy ${pct(s.allocation.trap.splitRate.perLineGreedy)}, set-cover greedy ${pct(s.allocation.trap.splitRate.setCoverGreedy)}, **ours ${pct(s.allocation.trap.splitRate.ours)}**, exhaustive ${pct(s.allocation.trap.splitRate.exhaustive)}.
 Average shipments: per-line greedy ${s.allocation.trap.avgShipments.perLineGreedy}, set-cover greedy ${s.allocation.trap.avgShipments.setCoverGreedy}, **ours ${s.allocation.trap.avgShipments.ours}**, exhaustive ${s.allocation.trap.avgShipments.exhaustive}.
 Ours used fewer shipments than set-cover greedy in ${s.allocation.trap.fewerThan.setCoverGreedy} orders and than per-line greedy in ${s.allocation.trap.fewerThan.perLineGreedy}; more than either in ${s.allocation.trap.moreThan.setCoverGreedy + s.allocation.trap.moreThan.perLineGreedy}. Matched exhaustive search in ${s.allocation.trap.matchedExhaustive}.
 `;

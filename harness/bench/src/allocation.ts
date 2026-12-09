@@ -380,6 +380,7 @@ export function summariseBench(r: BenchReport): string {
     `Allocation benchmark, ${r.kind === 'trap' ? 'trap cases where greedy set cover goes wrong' : 'small random cases'}: ${r.cases} orders, each checked out through the real API (${r.ok ? 'PASS' : 'FAIL'})`,
     `  split-shipment rate   per-line greedy ${(r.splitRate.perLineGreedy * 100).toFixed(1)}%   set-cover greedy ${(r.splitRate.setCoverGreedy * 100).toFixed(1)}%   ours ${(r.splitRate.ours * 100).toFixed(1)}%   exhaustive ${(r.splitRate.exhaustive * 100).toFixed(1)}%`,
     `  average shipments     per-line greedy ${r.avgShipments.perLineGreedy}   set-cover greedy ${r.avgShipments.setCoverGreedy}   ours ${r.avgShipments.ours}   exhaustive ${r.avgShipments.exhaustive}`,
+    `  Level 2 check, split-shipment rate against the brief's greedy baseline (nearest node per line): ours ${(r.splitRate.ours * 100).toFixed(1)}% vs ${(r.splitRate.perLineGreedy * 100).toFixed(1)}%, strictly below: ${r.splitRate.ours < r.splitRate.perLineGreedy ? 'YES' : 'NO'}`,
     `  ours used fewer shipments than per-line greedy in ${r.oursFewerShipmentsThan.perLineGreedy} orders and than set-cover greedy in ${r.oursFewerShipmentsThan.setCoverGreedy}; more than either in ${r.oursMoreShipmentsThan.perLineGreedy + r.oursMoreShipmentsThan.setCoverGreedy}`,
     `  ours proved optimal in ${r.ours.optimal} cases; matched exhaustive search in ${r.ours.matchedExhaustiveWhenOptimal} of them`,
     `  search time: avg ${r.ours.avgSearchMs} ms, max ${r.ours.maxSearchMs} ms (budget 50 ms)`,
