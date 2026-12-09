@@ -1,4 +1,5 @@
 import { Route, Routes } from 'react-router';
+import { Allocation } from '../pages/Allocation';
 import { OrderDetail } from '../pages/OrderDetail';
 import { Orders } from '../pages/Orders';
 import { Overview } from '../pages/Overview';
@@ -12,16 +13,7 @@ export function App() {
         <Route path="/" element={<Overview />} />
         <Route path="/orders" element={<Orders />} />
         <Route path="/orders/:id" element={<OrderDetail />} />
-        <Route
-          path="/allocation"
-          element={
-            <Placeholder
-              title="Allocation"
-              step={4}
-              sub="Chosen nodes, rejected plans and the algorithm comparison."
-            />
-          }
-        />
+        <Route path="/allocation" element={<Allocation />} />
         <Route
           path="/stock"
           element={
