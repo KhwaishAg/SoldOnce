@@ -10,7 +10,8 @@
     "mock-payment": "ts-node mock-payment/src/server.ts",
     "invariants": "ts-node invariants/src/cli.ts",
     "demo": "ts-node --transpile-only demo/demo.ts",
-    "plan": "ts-node load/src/make-plan.ts"
+    "plan": "ts-node load/src/make-plan.ts",
+    "bench:hot": "ts-node --transpile-only bench/src/hot-sku.ts"
   },
   "dependencies": {
     "pg": "^8.23.1"
