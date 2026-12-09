@@ -17,11 +17,12 @@ docker compose up --build
 ```
 
 This starts PostgreSQL 16, runs the migrations, starts the mock payment provider, two API
-replicas (`api1`, `api2`) and nginx in front of them. Everything listens on `127.0.0.1` only.
+replicas (`api1`, `api2`), the dashboard, and nginx in front of them all. Everything listens on
+`127.0.0.1` only.
 
 | Address | What |
 |---|---|
-| http://localhost:8080 | The API, through nginx (round robin over both replicas) |
+| http://localhost:8080 | The dashboard, and the API under `/api` (nginx, round robin over both replicas) |
 | http://localhost:3001, :3002 | Each replica directly (used by the harness for `/metrics`) |
 | http://localhost:4000 | The mock payment provider |
 | localhost:5433 | PostgreSQL (user `soldonce`, password `soldonce-local`) |
@@ -194,11 +195,7 @@ DATABASE_URL=... npm run seed -- --fixture fewest-shipments
 
 ## Dashboard
 
-```bash
-cd apps/web && npm ci && npm run dev         # http://localhost:5173, talks to the stack on :8080
-```
-
-An operator console for watching the system, with the stack running:
+Open **http://localhost:8080** once `docker compose up` is running. It is an operator console for watching the system:
 
 | Screen | What it shows |
 |---|---|
@@ -211,7 +208,8 @@ An operator console for watching the system, with the stack running:
 
 To watch it work, open it and run `npm run demo` in another terminal: orders stream in, `api1`
 is killed about 50 s in, the Overview shows it stop responding, and saga timelines show the
-takeover. Light, dark and system themes; it respects reduced motion.
+takeover. Light, dark and system themes; it respects reduced motion. To work on the dashboard itself,
+`cd apps/web && npm ci && npm run dev` serves it with live reload on http://localhost:5173.
 
 ## Known limits
 
