@@ -49,6 +49,7 @@ services:
       PORT: 3000
       PAYMENT_URL: http://mock-payment:4000
       REPORTS_DIR: /reports
+      HOT_SKU_QUEUE: ${HOT_SKU_QUEUE:-false}
     # Exposed only on this machine, so the harness can read each replica's /metrics directly.
     ports:
       - "127.0.0.1:3001:3000"
@@ -69,6 +70,7 @@ services:
       PORT: 3000
       PAYMENT_URL: http://mock-payment:4000
       REPORTS_DIR: /reports
+      HOT_SKU_QUEUE: ${HOT_SKU_QUEUE:-false}
     ports:
       - "127.0.0.1:3002:3000"
     volumes:

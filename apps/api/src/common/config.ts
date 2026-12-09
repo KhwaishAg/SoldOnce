@@ -21,6 +21,11 @@ export interface AppConfig {
   /** FR-8: time budget for the allocation search, and how many nearest useful nodes it considers. */
   allocationBudgetMs: number;
   allocationMaxCandidates: number;
+  /**
+   * Level 3 hot-SKU handling: reservations queue per SKU (a PostgreSQL advisory lock per SKU)
+   * instead of racing on the same stock rows. Off unless measured to help; see harness/bench.
+   */
+  hotSkuQueue: boolean;
   /** The saga worker: reconciles unknown payments and resumes sagas whose lease expired. */
   recoveryEnabled: boolean;
   recoveryIntervalMs: number;
@@ -60,6 +65,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     reconcileMaxAttempts: Number(env.RECONCILE_MAX_ATTEMPTS ?? 8),
     allocationBudgetMs: Number(env.ALLOCATION_BUDGET_MS ?? 50),
     allocationMaxCandidates: Number(env.ALLOCATION_MAX_CANDIDATES ?? 64),
+    hotSkuQueue: env.HOT_SKU_QUEUE === 'true',
     reportsDir: env.REPORTS_DIR ?? '../../harness/reports',
     testMode: env.TEST_MODE === 'true',
     crashAt: env.CRASH_AT || null,

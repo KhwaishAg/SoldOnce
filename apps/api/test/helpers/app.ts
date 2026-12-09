@@ -18,6 +18,7 @@ export interface AppOptions {
   recoveryIntervalMs?: number;
   reconcileGraceSeconds?: number;
   reconcileMaxAttempts?: number;
+  hotSkuQueue?: boolean;
 }
 
 /** Environment for an API instance, in-process or as a child process. */
@@ -40,6 +41,7 @@ export function appEnv(databaseUrl: string, opts: AppOptions = {}): Record<strin
     RECONCILE_MAX_DELAY_MS: '500',
     RECONCILE_MAX_ATTEMPTS: String(opts.reconcileMaxAttempts ?? 3),
     TEST_MODE: 'true',
+    HOT_SKU_QUEUE: String(opts.hotSkuQueue ?? false),
   };
 }
 

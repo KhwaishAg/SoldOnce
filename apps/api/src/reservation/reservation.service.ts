@@ -37,6 +37,7 @@ export interface ReservationView {
 @Injectable()
 export class ReservationService {
   private readonly ttlSeconds = loadConfig().reservationTtlSeconds;
+  private readonly hotSkuQueue = loadConfig().hotSkuQueue;
 
   constructor(
     private readonly db: DatabaseService,
@@ -57,6 +58,14 @@ export class ReservationService {
 
     const id = randomUUID();
     const skus = input.items.map((i) => i.sku);
+    if (this.hotSkuQueue) {
+      // A queue per SKU, shared by every replica: wait for our turn on each SKU (in SKU order,
+      // so two carts can never wait on each other), then plan from stock nobody else is taking.
+      // The lock is released when this transaction ends.
+      for (const sku of [...skus].sort()) {
+        await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [`sku:${sku}`]);
+      }
+    }
     for (let attempt = 1; attempt <= OPTIMISTIC_ATTEMPTS + 1; attempt++) {
       const final = attempt > OPTIMISTIC_ATTEMPTS;
       await client.query('SAVEPOINT plan');
