@@ -148,6 +148,7 @@ export async function runHotSkuBench(databaseUrl: string, reportsDir: string) {
   const db = new Client({ connectionString: databaseUrl });
   await db.connect();
   const rounds: Round[] = [];
+  compose('build api1 api2', { quiet: true }); // measure the code as it is now, not an old image
   try {
     for (const queue of [false, true, false, true]) {
       const r = await round(db, queue);
