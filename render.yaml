@@ -1,0 +1,21 @@
+# Render Blueprint for the public demo. See deploy/README.md.
+services:
+  - type: web
+    name: soldonce
+    runtime: docker
+    plan: free
+    region: singapore # keep the database in the same region
+    branch: deploy/live-demo
+    dockerfilePath: ./deploy/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      - key: PORT
+        value: "10000"
+      # This container empties the database and loads demo data on every start.
+      - key: DEMO_RESET_ON_START
+        value: "true"
+      # Render asks for it once. Use a database made only for this demo.
+      - key: DATABASE_URL
+        sync: false
